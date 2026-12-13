@@ -248,8 +248,8 @@ if pystray is not None:
 class TrayWidget:
     """Компактный тёмный виджет трея в отдельном Tk-потоке (без второго WebView2)."""
 
-    WIDTH = 292
-    HEIGHT = 176
+    WIDTH = 296
+    HEIGHT = 188
 
     def __init__(self, api):
         self.api = api
@@ -282,6 +282,9 @@ class TrayWidget:
     def update_state(self, state: dict):
         if state:
             self._q.put(("state", dict(state)))
+
+    def set_language(self, lang: str):
+        self._q.put(("lang", "en" if lang == "en" else "ru"))
 
     def stop(self):
         self._q.put(("stop", None))
@@ -406,6 +409,20 @@ class TrayWidget:
         slider.bind("<B1-Motion>", on_slider)
         draw_slider(self._vol_pct)
 
+        # Прогресс-бар трека
+        prog_w = 266
+        prog_bar = tk.Canvas(card, width=prog_w, height=6, bg="#0b0d13", highlightthickness=0)
+        prog_bar.pack(fill="x", pady=(0, 8))
+
+        def draw_progress(ratio):
+            prog_bar.delete("all")
+            r = max(0.0, min(1.0, float(ratio or 0.0)))
+            prog_bar.create_line(2, 3, prog_w - 2, 3, fill="#242836", width=3, capstyle="round")
+            if r > 0.005:
+                prog_bar.create_line(2, 3, max(4, int(r * (prog_w - 4)) + 2), 3, fill=self._accent, width=3, capstyle="round")
+
+        draw_progress(0.0)
+
         # Низ: кнопки действий
         actions = tk.Frame(card, bg="#0b0d13")
         actions.pack(fill="x")
@@ -422,9 +439,9 @@ class TrayWidget:
             b.bind("<Leave>", lambda _e: b.config(bg="#151822"))
             return b
 
-        make_action(self._t["open"], lambda: self.api.tray_action("open"))
-        make_action(self._t["mini"], lambda: self.api.tray_action("mini"))
-        make_action(self._t["quit"], lambda: self.api.tray_action("quit"), hover="#7f1d1d", danger=True)
+        btn_open = make_action(self._t["open"], lambda: self.api.tray_action("open"))
+        btn_mini = make_action(self._t["mini"], lambda: self.api.tray_action("mini"))
+        btn_quit = make_action(self._t["quit"], lambda: self.api.tray_action("quit"), hover="#7f1d1d", danger=True)
 
         def on_focus_out(_event):
             if time.time() - self._shown_at > 0.25:
@@ -448,6 +465,8 @@ class TrayWidget:
             if isinstance(self._state.get("volume"), (int, float)):
                 self._vol_pct = int(round(self._state["volume"] * 100))
                 draw_slider(self._vol_pct)
+            if isinstance(self._state.get("progress"), (int, float)):
+                draw_progress(self._state["progress"])
             cover_url = self._state.get("cover") or ""
             if cover_url != self._last_cover_url:
                 self._last_cover_url = cover_url
@@ -490,6 +509,13 @@ class TrayWidget:
                         root.withdraw()
                     elif cmd == "state":
                         apply_state(payload)
+                    elif cmd == "lang":
+                        self._lang = payload
+                        self._t = TRAY_I18N.get(self._lang, TRAY_I18N["ru"])
+                        btn_open.config(text=self._t["open"])
+                        btn_mini.config(text=self._t["mini"])
+                        btn_quit.config(text=self._t["quit"])
+                        apply_state({})
                     elif cmd == "cover":
                         if payload is not None and ImageTk is not None:
                             self._photo = ImageTk.PhotoImage(payload)
@@ -518,7 +544,10 @@ VK_MAP = {
     "Space": 0x20, "ArrowLeft": 0x25, "ArrowUp": 0x26,
     "ArrowRight": 0x27, "ArrowDown": 0x28,
     "Equal": 0xBB, "Minus": 0xBD,
+    "MediaPlayPause": 0xB3, "MediaNextTrack": 0xB0,
+    "MediaPrevTrack": 0xB1, "MediaStop": 0xB2,
 }
+MEDIA_KEYS = {"MediaPlayPause", "MediaNextTrack", "MediaPrevTrack", "MediaStop"}
 
 GLOBAL_ACTIONS = {
     "playPause": "togglePlay()",
@@ -554,7 +583,10 @@ def parse_hotkey_combo(combo: str):
             num = int(p[1:])
             if 1 <= num <= 12:
                 vk = 0x6F + num
-    if vk is None or mods == MOD_NOREPEAT:
+    if vk is None:
+        return None
+    is_media = any(p.strip() in MEDIA_KEYS for p in combo.split("+"))
+    if mods == MOD_NOREPEAT and not is_media:
         return None
     return mods, vk
 
@@ -744,6 +776,18 @@ class WindowAPI:
         threading.Thread(target=_drag, daemon=True).start()
         return True
 
+    def pick_music_folder(self):
+        if not self._window:
+            return ""
+        dlg_type = getattr(webview, "FOLDER_DIALOG", 20)
+        try:
+            res = self._window.create_file_dialog(dlg_type)
+            if res and len(res) > 0:
+                return res[0]
+        except Exception:
+            pass
+        return ""
+
     def minimize(self):
         if self._window:
             self._window.minimize()
@@ -815,6 +859,8 @@ class WindowAPI:
 
     def set_language(self, lang: str):
         save_app_lang(lang)
+        if self._tray_widget:
+            self._tray_widget.set_language(lang)
         return True
 
     def restart_app(self):

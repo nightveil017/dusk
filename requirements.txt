@@ -9,3 +9,4 @@ spotipy>=2.24.0
 pystray>=0.19.5
 pillow>=10.0.0
 pypresence>=4.3.0
+mutagen>=1.47.0

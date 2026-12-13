@@ -6,28 +6,6 @@
   <link rel="stylesheet" href="/static/css/style.css" />
 </head>
 <body>
-  <!-- Своя тёмная шапка окна -->
-  <header class="titlebar" id="titlebar">
-    <div class="tb-drag pywebview-drag-region" ondblclick="winToggleMax()">
-      <div class="tb-logo">
-        <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-      </div>
-      <span class="tb-title">Dusk</span>
-      <span class="tb-track" id="tbTrack"></span>
-    </div>
-    <div class="tb-controls">
-      <button class="tb-btn" onclick="winMinimize()" title="Свернуть">
-        <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      </button>
-      <button class="tb-btn" onclick="winToggleMax()" title="Развернуть">
-        <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>
-      </button>
-      <button class="tb-btn close" onclick="winClose()" title="Закрыть">
-        <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-      </button>
-    </div>
-  </header>
-
   <div class="toast" id="toast"></div>
   <div class="ctx-menu" id="ctxMenu"></div>
   <div class="ctx-menu" id="sleepMenu"></div>
@@ -95,6 +73,10 @@
 
       <div class="sb-divider"></div>
 
+      <div class="nav-item" id="nav-feedback" onclick="openFeedbackModal()" title="Обратная связь">
+        <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        <span class="nav-text">Обратная связь</span>
+      </div>
       <div class="nav-item" id="nav-settings" onclick="switchTab('settings')" title="Настройки">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span class="nav-text">Настройки</span>
@@ -106,11 +88,21 @@
     <!-- 2. ЦЕНТРАЛЬНАЯ ОБЛАСТЬ -->
     <main class="main" id="mainArea">
       <div class="topbar">
-        <div class="search-wrap" id="searchWrap">
-          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input id="searchInput" placeholder="Поиск треков и исполнителей..." onfocus="openSearchHistory()" oninput="handleTopSearchInput()" onkeydown="if(event.key==='Enter' && activeMainTab!=='settings') searchTracks()" />
-          <span class="kbd-hint" id="searchKbdHint">Ctrl+K</span>
-          <div class="search-dropdown" id="searchDropdown"></div>
+        <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
+          <div class="nav-hist-btns">
+            <button class="icon-btn" id="navBackBtn" onclick="navBack()" title="Назад" disabled>
+              <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button class="icon-btn" id="navFwdBtn" onclick="navForward()" title="Вперёд" disabled>
+              <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+          <div class="search-wrap" id="searchWrap">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="searchInput" placeholder="Поиск треков и исполнителей..." onfocus="openSearchHistory()" oninput="handleTopSearchInput()" onkeydown="if(event.key==='Enter' && activeMainTab!=='settings') searchTracks()" />
+            <span class="kbd-hint" id="searchKbdHint">Ctrl+K</span>
+            <div class="search-dropdown" id="searchDropdown"></div>
+          </div>
         </div>
 
         <div class="topbar-right">
@@ -163,6 +155,10 @@
                 <h2>Популярные треки</h2>
                 <span class="sec-count" id="popularCount">0</span>
               </div>
+              <button class="ghost-btn" onclick="playLibraryMix()" title="Случайный микс из любимых треков и плейлистов">
+                <svg viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg>
+                Микс из библиотеки
+              </button>
             </div>
             <div class="tracks-container list" id="mainList"></div>
           </div>
@@ -171,9 +167,17 @@
         <div id="searchResultsView" style="display:none;">
           <div class="section-head">
             <h2 id="searchTitle">Результаты поиска</h2>
-            <button class="collapse-btn" onclick="goHomeResetSearch()">Сбросить</button>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div class="seg-group" id="searchKindTabs">
+                <button class="seg-btn active" id="skind-songs" onclick="setSearchKind('songs')">Треки</button>
+                <button class="seg-btn" id="skind-albums" onclick="setSearchKind('albums')">Альбомы</button>
+                <button class="seg-btn" id="skind-artists" onclick="setSearchKind('artists')">Исполнители</button>
+              </div>
+              <button class="collapse-btn" onclick="goHomeResetSearch()">Сбросить</button>
+            </div>
           </div>
           <div class="tracks-container list" id="searchList"></div>
+          <div class="related-grid" id="searchCardsGrid" style="display:none;"></div>
         </div>
       </div>
 
@@ -188,9 +192,13 @@
                 Импорт плейлиста
               </button>
               <button class="ghost-btn" onclick="document.getElementById('localAudioFile').click()">
-             <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-             Локальные файлы
-           </button>
+                <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                Локальные файлы
+              </button>
+              <button class="ghost-btn" onclick="pickMusicFolder()" title="Подключить папку с музыкой с диска без копирования">
+                <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                Папка с музыкой
+              </button>
               <button class="primary-btn" onclick="createPlaylistPrompt()">
                 <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 Создать плейлист
@@ -204,7 +212,10 @@
           <div class="section-head">
             <div style="display:flex; align-items:center; gap:12px;">
               <button class="collapse-btn" onclick="renderLibrary()">Назад</button>
-              <h2 id="detailTitle">Плейлист</h2>
+              <div>
+                <h2 id="detailTitle" style="margin:0;">Плейлист</h2>
+                <div class="detail-meta" id="detailMeta"></div>
+              </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <input class="local-filter" id="plFilterInput" placeholder="Фильтр в плейлисте..." oninput="if(activePlaylistIndex!==null) openPlaylistDetail(activePlaylistIndex)" />
@@ -213,7 +224,9 @@
                 <button class="seg-btn" id="ps-title" onclick="setPlaylistSort('title')">Название</button>
                 <button class="seg-btn" id="ps-artist" onclick="setPlaylistSort('artist')">Артист</button>
               </div>
+              <button class="ghost-btn" id="plOfflineOnlyBtn" onclick="togglePlaylistOfflineFilter()" title="Показать только треки, доступные офлайн">Только офлайн</button>
               <button class="ghost-btn" onclick="downloadPlaylistOffline()" title="Скачать все треки плейлиста в офлайн-кэш">Скачать офлайн</button>
+              <button class="ghost-btn" onclick="playDetailShuffled()" title="Перемешать и включить">Перемешать</button>
               <button class="primary-btn" onclick="playDetailList()">Включить</button>
             </div>
           </div>
@@ -240,6 +253,10 @@
        <button class="ghost-btn danger" onclick="resetStats()">Сбросить статистику</button>
      </div>
      <div class="stats-grid" id="statsSummary"></div>
+     <div class="stat-cols" style="margin-bottom:16px;">
+       <div class="stat-box"><h3>Активность за 7 дней</h3><div class="stats-chart" id="statsDailyChart"></div></div>
+       <div class="stat-box"><h3>Источники</h3><div class="stats-sources" id="statsSourcesBar"></div></div>
+     </div>
      <div class="stat-cols">
        <div class="stat-box"><h3>Топ треков</h3><div id="statsTopTracks"></div></div>
        <div class="stat-box"><h3>Топ артистов</h3><div id="statsTopArtists"></div></div>
@@ -275,6 +292,28 @@
         </div>
       </div>
 
+      <!-- СТРАНИЦА АЛЬБОМА -->
+      <div id="albumView" style="display:none;">
+        <div class="section-head" style="margin-bottom:14px;">
+          <button class="collapse-btn" onclick="switchTab('home')">Назад</button>
+        </div>
+        <div class="artist-hero">
+          <img class="artist-avatar" id="albumCover" src="" style="border-radius:14px;" />
+          <div class="artist-meta">
+            <h1 class="artist-name" id="albumTitle">Альбом</h1>
+            <div class="artist-sub clickable-artist" id="albumArtist" onclick="if(albumPageArtist) openArtistPage(albumPageArtist)"></div>
+            <div class="artist-desc" id="albumMeta"></div>
+            <div class="btn-row" style="margin-top:6px;">
+              <button class="primary-btn" onclick="playAlbumTracks()">Включить альбом</button>
+            </div>
+          </div>
+        </div>
+        <div class="home-section">
+          <div class="section-head"><h2>Треки альбома</h2></div>
+          <div class="tracks-container list" id="albumTracksList"></div>
+        </div>
+      </div>
+
       <!-- НАСТРОЙКИ -->
       <div id="settingsView">
         <aside class="set-sidebar">
@@ -283,7 +322,7 @@
           </div>
           <input class="set-sb-search" id="setSearchInput" placeholder="Поиск настроек..." oninput="filterSettings(this.value)" />
           <nav class="set-nav">
-            <div id="setSbVer" style="padding: 8px 10px 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border);">Dusk v0.5.1</div>
+            <div id="setSbVer" style="padding: 8px 10px 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border);">Dusk v0.7.0</div>
             <div class="set-nav-grp">
               <div class="set-nav-lbl">Интерфейс</div>
               <button class="set-tab-btn active" id="stab-appearance" onclick="switchSettingsCat('appearance')">
@@ -473,7 +512,25 @@
                       <div class="set-name">Кроссфейд</div>
                       <div class="set-desc">Плавный переход при смене трека</div>
                     </div>
-                    <button class="switch" id="sw-crossfade" onclick="toggleSetting('crossfade')"></button>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                      <div class="seg-group" id="cfSecGroup">
+                        <button class="seg-btn" id="cf-2" onclick="setOpt('crossfadeSec', 2)">2с</button>
+                        <button class="seg-btn active" id="cf-3" onclick="setOpt('crossfadeSec', 3)">3с</button>
+                        <button class="seg-btn" id="cf-5" onclick="setOpt('crossfadeSec', 5)">5с</button>
+                      </div>
+                      <button class="switch" id="sw-crossfade" onclick="toggleSetting('crossfade')"></button>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-info">
+                      <div class="set-name">Уровень приглушения (Ducking)</div>
+                      <div class="set-desc">Громкость при быстром приглушении кнопкой или клавишей</div>
+                    </div>
+                    <div class="seg-group">
+                      <button class="seg-btn" id="dk-10" onclick="setOpt('duckLevel', 10)">10%</button>
+                      <button class="seg-btn active" id="dk-18" onclick="setOpt('duckLevel', 18)">18%</button>
+                      <button class="seg-btn" id="dk-30" onclick="setOpt('duckLevel', 30)">30%</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -803,6 +860,20 @@
                     </ol>
                   </details>
                 </div>
+
+                <div class="set-int-card">
+                  <div class="set-card-head">
+                    <div class="set-name">Прокси (HTTP / SOCKS5)</div>
+                    <span class="status-pill" id="proxyStatusPill">Не задан</span>
+                  </div>
+                  <div class="field-grid">
+                    <input class="set-input" id="proxyUrlInput" placeholder="http://127.0.0.1:7890 или socks5://127.0.0.1:1080" />
+                    <div class="btn-row">
+                      <button class="primary-btn" onclick="saveProxyUrl()">Сохранить</button>
+                      <button class="ghost-btn danger" onclick="clearProxyUrl()">Отключить</button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -821,11 +892,12 @@
                     <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
                   </div>
                   <div>
-                    <div class="dusk-hero-title">Dusk <span class="status-pill" id="verPill" style="cursor:pointer;" onclick="openChangelogModal()" title="Открыть историю версий">v0.5.1</span></div>
+                    <div class="dusk-hero-title">Dusk <span class="status-pill" id="verPill" style="cursor:pointer;" onclick="openChangelogModal()" title="Открыть историю версий">v0.7.0</span></div>
                     <div class="dusk-hero-sub" id="updateStatusText">Автообновление через GitHub Releases</div>
                   </div>
                 </div>
                 <div class="dusk-hero-right">
+                  <button class="ghost-btn" onclick="openFeedbackModal()">Обратная связь</button>
                   <button class="ghost-btn" onclick="openChangelogModal()">История версий</button>
                   <button class="primary-btn" onclick="checkForUpdates(false)">Проверить</button>
                   <button class="primary-btn" id="installUpdateBtn" style="display:none; background:#10b981;" onclick="installLatestUpdate()">Установить</button>
@@ -892,6 +964,19 @@
                     <div class="btn-row">
                       <button class="ghost-btn" onclick="openAppDataDir()">Открыть папку</button>
                       <button class="ghost-btn danger" onclick="clearOfflineCache()">Очистить кэш</button>
+                    </div>
+                  </div>
+                  <div class="set-row">
+                    <div class="set-info">
+                      <div class="set-name">Лимит офлайн-кэша</div>
+                      <div class="set-desc">Автоматически удалять самые старые файлы при превышении</div>
+                    </div>
+                    <div class="seg-group">
+                      <button class="seg-btn" id="cl-0" onclick="setCacheLimit(0)">Без лимита</button>
+                      <button class="seg-btn" id="cl-250" onclick="setCacheLimit(250)">250 МБ</button>
+                      <button class="seg-btn active" id="cl-500" onclick="setCacheLimit(500)">500 МБ</button>
+                      <button class="seg-btn" id="cl-1024" onclick="setCacheLimit(1024)">1 ГБ</button>
+                      <button class="seg-btn" id="cl-2048" onclick="setCacheLimit(2048)">2 ГБ</button>
                     </div>
                   </div>
                   <div class="set-row">
@@ -1123,6 +1208,9 @@
       <button class="icon-btn" id="eqOpenBtn" onclick="openEqModal()" title="Эквалайзер">
         <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
       </button>
+      <button class="icon-btn" id="duckBtn" onclick="toggleDuck()" title="Приглушить звук (Ducking)">
+        <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><line x1="19" y1="12" x2="23" y2="12"/></svg>
+      </button>
       <button class="icon-btn" id="muteBtn" onclick="toggleMute()" title="Выключить звук">
         <svg id="volIcon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
       </button>
@@ -1139,6 +1227,18 @@
       <h3>Добавить в плейлист</h3>
       <div class="modal-list" id="modalPlaylistList"></div>
       <button class="primary-btn" onclick="createPlaylistFromModal()">Новый плейлист</button>
+    </div>
+  </div>
+
+  <!-- Кастомное окно подтверждения -->
+  <div class="modal-bg" id="confirmModal" style="z-index: 165;" onclick="if(event.target===this) closeConfirmModal(false)">
+    <div class="modal-box">
+      <h3 id="confirmModalTitle">Подтверждение</h3>
+      <div class="set-desc" id="confirmModalText" style="font-size:13px; line-height:1.45;"></div>
+      <div class="btn-row" style="justify-content:flex-end; margin-top:8px;">
+        <button class="ghost-btn" onclick="closeConfirmModal(false)">Отмена</button>
+        <button class="primary-btn" id="confirmModalOk" style="background:#ef4444;" onclick="closeConfirmModal(true)">Подтвердить</button>
+      </div>
     </div>
   </div>
 
@@ -1246,6 +1346,36 @@
     </div>
   </div>
 
+  <!-- Модалка ОБРАТНОЙ СВЯЗИ -->
+  <div class="modal-bg" id="feedbackModal" style="z-index: 162;" onclick="if(event.target===this) closeFeedbackModal()">
+    <div class="modal-box wide">
+      <div class="modal-head">
+        <h3>Обратная связь</h3>
+        <button class="icon-btn" onclick="closeFeedbackModal()">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="set-desc">Напиши, что починить, добавить, улучшить или убрать в Dusk — сообщение уйдёт напрямую разработчику.</div>
+      <div class="seg-group" id="fbCatGroup" style="width:100%; justify-content:space-between;">
+        <button class="seg-btn active" id="fbc-bug" onclick="setFeedbackCat('bug')">Баг</button>
+        <button class="seg-btn" id="fbc-feature" onclick="setFeedbackCat('feature')">Идея</button>
+        <button class="seg-btn" id="fbc-improve" onclick="setFeedbackCat('improve')">Улучшить</button>
+        <button class="seg-btn" id="fbc-remove" onclick="setFeedbackCat('remove')">Убрать</button>
+      </div>
+      <textarea class="set-input fb-textarea" id="fbMessageInput" rows="5" maxlength="2000" placeholder="Опишите проблему или предложение..."></textarea>
+      <input class="set-input" id="fbContactInput" maxlength="120" placeholder="Контакт для ответа (Telegram / Email, необязательно)" />
+      <label class="fb-check">
+        <input type="checkbox" id="fbLogsCheck" checked />
+        <span>Прикрепить версию Dusk и лог ошибок (если есть)</span>
+      </label>
+      <div class="set-desc" id="fbStatusText" style="min-height:16px;"></div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button class="ghost-btn" onclick="closeFeedbackModal()">Отмена</button>
+        <button class="primary-btn" id="fbSubmitBtn" onclick="sendFeedback()">Отправить</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Модалка ИСТОРИИ ВЕРСИЙ -->
   <div class="modal-bg" id="changelogModal" onclick="if(event.target===this) closeChangelogModal()">
     <div class="modal-box wide">
@@ -1272,6 +1402,9 @@
       </div>
     </div>
     <div class="mini-ctrls">
+      <button class="icon-btn" id="miniLikeBtn" onclick="toggleCurrentLike()" title="В любимое">
+        <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+      </button>
       <button class="ctrl-btn" onclick="prevTrack()" title="Назад">
         <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
       </button>

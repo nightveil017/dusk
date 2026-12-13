@@ -4,15 +4,22 @@ import shutil
 import re
 import json
 import time
+import platform
 import tempfile
 import threading
 import subprocess
 import urllib.request
 import urllib.parse
-import winreg
+import ipaddress
+import socket
+import zipfile
+try:
+    import winreg
+except ImportError:
+    winreg = None
 from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response, StreamingResponse, FileResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from dotenv import load_dotenv
@@ -36,6 +43,26 @@ os.makedirs(LOCAL_DIR, exist_ok=True)
 CACHE_DIR = os.path.join(APP_DATA_DIR, "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
 ENV_PATH = os.path.join(APP_DATA_DIR, ".env")
+ERROR_LOG_PATH = os.path.join(APP_DATA_DIR, "error.log")
+_error_log_lock = threading.Lock()
+
+
+def log_error(source: str, message: str):
+    if not message:
+        return
+    try:
+        ts = time.strftime("%Y-%m-%d %H:%M:%S")
+        line = f"[{ts}] [{source}] {str(message).strip()}\n"
+        with _error_log_lock:
+            if os.path.exists(ERROR_LOG_PATH) and os.path.getsize(ERROR_LOG_PATH) > 65536:
+                with open(ERROR_LOG_PATH, "r", encoding="utf-8", errors="ignore") as f:
+                    tail = f.read()[-32768:]
+                with open(ERROR_LOG_PATH, "w", encoding="utf-8") as f:
+                    f.write(tail)
+            with open(ERROR_LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(line)
+    except Exception:
+        pass
 
 if not os.path.exists(ENV_PATH) and os.path.exists(".env"):
     shutil.copy(".env", ENV_PATH)
@@ -43,6 +70,14 @@ if not os.path.exists(ENV_PATH) and os.path.exists(".env"):
 load_dotenv(ENV_PATH)
 
 app = FastAPI()
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    import traceback
+    tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    log_error("api", f"{request.method} {request.url.path} -> {type(exc).__name__}: {exc}\n{tb[-600:]}")
+    return JSONResponse(status_code=500, content={"detail": f"Internal error: {exc}"})
 _static_dir = resource_path("static")
 if os.path.isdir(_static_dir):
     app.mount("/static", StaticFiles(directory=_static_dir), name="static")
@@ -89,6 +124,7 @@ def get_spotify():
     return sp
 
 STREAM_CACHE = {}
+STREAM_HEADERS = {}
 _stream_cache_lock = threading.Lock()
 CACHE_TTL = 1800
 STREAM_CACHE_MAX = 500
@@ -123,12 +159,33 @@ def _stream_cache_set(key: str, url: str, now: float):
 def _stream_cache_clear():
     with _stream_cache_lock:
         STREAM_CACHE.clear()
+        STREAM_HEADERS.clear()
+
+
+def _stream_cache_drop(key: str):
+    if not key:
+        return
+    with _stream_cache_lock:
+        STREAM_CACHE.pop(key, None)
+
+
+def _remember_stream_headers(url: str, headers: dict | None):
+    if not url or not isinstance(headers, dict) or not headers:
+        return
+    with _stream_cache_lock:
+        if len(STREAM_HEADERS) >= STREAM_CACHE_MAX:
+            STREAM_HEADERS.pop(next(iter(STREAM_HEADERS)), None)
+        STREAM_HEADERS[url] = {str(k): str(v) for k, v in headers.items() if k and v}
 
 
 sp = None
 sc_oauth_token = ""
 github_repo = ""
 discord_client_id = ""
+proxy_url = ""
+DEFAULT_FEEDBACK_URL = "https://dusk-feedback.shvetsshvetsshvetsshvets.workers.dev"
+feedback_endpoint = ""
+_last_feedback_ts = 0.0
 
 _rpc_lock = threading.Lock()
 _rpc_client = None
@@ -153,12 +210,14 @@ def close_discord_rpc():
 
 
 def init_integrations():
-    global sp, _sp_id, _sp_secret, sc_oauth_token, github_repo, discord_client_id
+    global sp, _sp_id, _sp_secret, sc_oauth_token, github_repo, discord_client_id, proxy_url, feedback_endpoint
     load_dotenv(ENV_PATH, override=True)
     _sp_id = (os.getenv("SPOTIPY_CLIENT_ID") or "").strip()
     _sp_secret = (os.getenv("SPOTIPY_CLIENT_SECRET") or "").strip()
     sc_oauth_token = (os.getenv("SOUNDCLOUD_OAUTH_TOKEN") or "").strip()
     github_repo = (os.getenv("GITHUB_REPO") or "nightveil017/dusk").strip()
+    proxy_url = (os.getenv("PROXY_URL") or "").strip()
+    feedback_endpoint = (os.getenv("FEEDBACK_ENDPOINT") or DEFAULT_FEEDBACK_URL).strip()
     new_discord_id = (os.getenv("DISCORD_CLIENT_ID") or "").strip()
 
     if new_discord_id != discord_client_id:
@@ -203,6 +262,7 @@ class IntegrationsUpdate(BaseModel):
     soundcloud_token: str | None = None
     github_repo: str | None = None
     discord_client_id: str | None = None
+    proxy_url: str | None = None
 
 class CacheDownloadPayload(BaseModel):
     cache_key: str
@@ -290,6 +350,8 @@ def search_soundcloud(q: str, limit: int = 6):
     }
     if sc_oauth_token:
         ydl_opts["http_headers"] = {"Cookie": f"oauth_token={sc_oauth_token}"}
+    if proxy_url:
+        ydl_opts["proxy"] = proxy_url
 
     tracks = []
     try:
@@ -355,6 +417,7 @@ def get_integrations_status():
         "github_repo": github_repo,
         "discord_client_id": discord_client_id,
         "discord_available": Presence is not None,
+        "proxy_url": proxy_url,
     }
 
 
@@ -371,6 +434,8 @@ def update_integrations(payload: IntegrationsUpdate):
         updates["GITHUB_REPO"] = payload.github_repo.strip().strip("/")
     if payload.discord_client_id is not None:
         updates["DISCORD_CLIENT_ID"] = payload.discord_client_id.strip()
+    if payload.proxy_url is not None:
+        updates["PROXY_URL"] = payload.proxy_url.strip()
 
     if updates:
         save_env_values(updates)
@@ -391,6 +456,7 @@ def update_integrations(payload: IntegrationsUpdate):
         "soundcloud_has_token": bool(sc_oauth_token),
         "github_repo": github_repo,
         "discord_client_id": discord_client_id,
+        "proxy_url": proxy_url,
     }
 
 
@@ -551,11 +617,45 @@ def list_releases():
         return {"configured": True, "current_version": APP_VERSION, "releases": [], "error": str(e)}
 
 
+class UpdateInstallPayload(BaseModel):
+    download_url: str
+    filename: str = "Dusk_update.zip"
+
+
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def _validate_remote_url(url: str) -> str:
+    if not url or not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="Invalid URL")
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
+        raise HTTPException(status_code=400, detail="Local URLs are not allowed")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise HTTPException(status_code=400, detail="Private network URLs are not allowed")
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+            for info in infos:
+                addr = info[4][0]
+                ip = ipaddress.ip_address(addr)
+                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                    raise HTTPException(status_code=400, detail="Private network URLs are not allowed")
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+    return url
+
+
 @app.post("/api/update/install")
-async def install_update(request: Request):
-    data = await request.json()
-    download_url = (data.get("download_url") or "").strip()
-    filename = (data.get("filename") or "Dusk_update.zip").strip()
+def install_update(payload: UpdateInstallPayload):
+    download_url = (payload.download_url or "").strip()
+    filename = (payload.filename or "Dusk_update.zip").strip()
 
     if not download_url.startswith("https://github.com/"):
         raise HTTPException(status_code=400, detail="Разрешены загрузки только с github.com")
@@ -574,16 +674,25 @@ async def install_update(request: Request):
                     status_code=400,
                     detail="Тихое автообновление работает только в установленном Dusk.exe (не из python desktop.py)",
                 )
+            if not zipfile.is_zipfile(target):
+                try:
+                    os.remove(target)
+                except Exception:
+                    pass
+                raise HTTPException(status_code=400, detail="Скачанный архив обновления повреждён")
             exe_path = sys.executable
             app_dir = os.path.dirname(exe_path)
             ps_path = os.path.join(tempfile.gettempdir(), "dusk_apply_update.ps1")
+            q_target = _ps_quote(target)
+            q_app_dir = _ps_quote(app_dir)
+            q_exe = _ps_quote(exe_path)
             ps_script = (
                 "Start-Sleep -Seconds 2\n"
                 'Stop-Process -Name "Dusk" -Force -ErrorAction SilentlyContinue\n'
                 "Start-Sleep -Milliseconds 500\n"
-                f'Expand-Archive -LiteralPath "{target}" -DestinationPath "{app_dir}" -Force\n'
-                f'Remove-Item -LiteralPath "{target}" -Force -ErrorAction SilentlyContinue\n'
-                f'Start-Process -FilePath "{exe_path}" -WorkingDirectory "{app_dir}"\n'
+                f"Expand-Archive -LiteralPath {q_target} -DestinationPath {q_app_dir} -Force\n"
+                f"Remove-Item -LiteralPath {q_target} -Force -ErrorAction SilentlyContinue\n"
+                f"Start-Process -FilePath {q_exe} -WorkingDirectory {q_app_dir}\n"
                 "Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\n"
             )
             with open(ps_path, "w", encoding="utf-8-sig") as f:
@@ -625,6 +734,8 @@ def _get_autostart_cmd() -> str:
 
 @app.get("/api/system/autostart")
 def get_autostart():
+    if winreg is None:
+        return {"enabled": False}
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_REG_PATH, 0, winreg.KEY_READ) as k:
             winreg.QueryValueEx(k, AUTOSTART_NAME)
@@ -635,6 +746,8 @@ def get_autostart():
 
 @app.post("/api/system/autostart")
 def set_autostart(payload: AutostartPayload):
+    if winreg is None:
+        raise HTTPException(status_code=501, detail="Автозапуск поддерживается только в Windows")
     try:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, AUTOSTART_REG_PATH) as k:
             if payload.enabled:
@@ -648,10 +761,12 @@ def set_autostart(payload: AutostartPayload):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Не удалось изменить автозапуск: {e}")
 
+MAX_IMG_PROXY_BYTES = 15 * 1024 * 1024  # 15 MB
+
+
 @app.get("/api/img_proxy")
 def img_proxy(url: str):
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="Invalid URL")
+    _validate_remote_url(url)
     try:
         req = urllib.request.Request(
             url,
@@ -662,17 +777,26 @@ def img_proxy(url: str):
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
             content_type = resp.headers.get("Content-Type", "image/jpeg")
-            return Response(content=resp.read(), media_type=content_type)
+            data = resp.read(MAX_IMG_PROXY_BYTES + 1)
+            if len(data) > MAX_IMG_PROXY_BYTES:
+                raise HTTPException(status_code=413, detail="Image too large")
+            return Response(content=data, media_type=content_type)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=404, detail="Image unavailable")
 
 
 @app.get("/api/audio_proxy")
 def audio_proxy(url: str, request: Request):
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(status_code=400, detail="Invalid URL")
+    _validate_remote_url(url)
 
-    headers = {"User-Agent": "Mozilla/5.0"}
+    with _stream_cache_lock:
+        saved_hdrs = dict(STREAM_HEADERS.get(url) or {})
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    for k, v in saved_hdrs.items():
+        if k.lower() not in ("host", "content-length", "range"):
+            headers[k] = v
     range_hdr = request.headers.get("range")
     if range_hdr:
         headers["Range"] = range_hdr
@@ -811,6 +935,8 @@ def import_yt_playlist(url: str):
         "playlistend": 200,
         "socket_timeout": 12,
     }
+    if proxy_url:
+        ydl_opts["proxy"] = proxy_url
     with get_ytdlp().YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
         name = info.get("title") or "YouTube Плейлист"
@@ -846,6 +972,8 @@ def import_soundcloud_playlist(url: str):
     }
     if sc_oauth_token:
         ydl_opts["http_headers"] = {"Cookie": f"oauth_token={sc_oauth_token}"}
+    if proxy_url:
+        ydl_opts["proxy"] = proxy_url
 
     with get_ytdlp().YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -902,6 +1030,133 @@ ALLOWED_AUDIO_EXTS = {".mp3", ".wav", ".flac", ".ogg", ".m4a", ".aac", ".opus", 
 MAX_LOCAL_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
 
 
+LOCAL_COVERS_DIR = os.path.join(LOCAL_DIR, "covers")
+os.makedirs(LOCAL_COVERS_DIR, exist_ok=True)
+
+
+def _extract_local_metadata(filepath: str, safe_filename: str) -> dict:
+    meta = {"title": "", "artist": "", "duration": "", "cover": ""}
+    try:
+        import mutagen
+        audio_f = mutagen.File(filepath, easy=True)
+        if audio_f is not None:
+            if getattr(audio_f, "info", None) and getattr(audio_f.info, "length", None):
+                meta["duration"] = format_duration_sec(audio_f.info.length)
+            tags = audio_f.tags or {}
+            title = tags.get("title")
+            artist = tags.get("artist")
+            if isinstance(title, list) and title:
+                meta["title"] = str(title[0]).strip()
+            elif isinstance(title, str):
+                meta["title"] = title.strip()
+            if isinstance(artist, list) and artist:
+                meta["artist"] = ", ".join(str(a).strip() for a in artist if a)
+            elif isinstance(artist, str):
+                meta["artist"] = artist.strip()
+
+        raw_f = mutagen.File(filepath)
+        cover_bytes = None
+        cover_ext = ".jpg"
+        if raw_f is not None:
+            if not meta["duration"] and getattr(raw_f, "info", None) and getattr(raw_f.info, "length", None):
+                meta["duration"] = format_duration_sec(raw_f.info.length)
+            tags = getattr(raw_f, "tags", None)
+            if tags is not None:
+                for k, v in tags.items():
+                    if str(k).startswith("APIC") and hasattr(v, "data") and v.data:
+                        cover_bytes = v.data
+                        if getattr(v, "mime", "").endswith("png"):
+                            cover_ext = ".png"
+                        break
+                if not cover_bytes and "covr" in tags and tags["covr"]:
+                    cov = tags["covr"][0]
+                    cover_bytes = bytes(cov)
+                    if getattr(cov, "imageformat", None) == 14:
+                        cover_ext = ".png"
+            if not cover_bytes and hasattr(raw_f, "pictures") and raw_f.pictures:
+                pic = raw_f.pictures[0]
+                if getattr(pic, "data", None):
+                    cover_bytes = pic.data
+                    if getattr(pic, "mime", "").endswith("png"):
+                        cover_ext = ".png"
+
+        if cover_bytes:
+            cover_name = os.path.splitext(safe_filename)[0] + cover_ext
+            cover_path = os.path.join(LOCAL_COVERS_DIR, cover_name)
+            with open(cover_path, "wb") as cf:
+                cf.write(cover_bytes)
+            meta["cover"] = f"/api/local/cover/{urllib.parse.quote(cover_name)}"
+    except Exception:
+        pass
+    return meta
+
+
+@app.get("/api/local/cover/{filename}")
+def serve_local_cover(filename: str):
+    safe = os.path.basename(filename)
+    target = os.path.join(LOCAL_COVERS_DIR, safe)
+    if not os.path.exists(target):
+        raise HTTPException(status_code=404, detail="Обложка не найдена")
+    return FileResponse(target)
+
+
+class ScanFolderPayload(BaseModel):
+    folder: str
+
+
+def _is_allowed_local_path(filepath: str) -> bool:
+    if not filepath:
+        return False
+    ext = os.path.splitext(filepath)[1].lower()
+    return ext in ALLOWED_AUDIO_EXTS and os.path.isfile(filepath)
+
+
+@app.post("/api/local/scan_folder")
+def scan_local_folder(payload: ScanFolderPayload):
+    folder = os.path.abspath((payload.folder or "").strip())
+    if not folder or not os.path.isdir(folder):
+        raise HTTPException(status_code=400, detail="Папка не найдена")
+
+    tracks = []
+    max_files = 500
+    for root_dir, _dirs, files in os.walk(folder):
+        for fname in sorted(files):
+            if len(tracks) >= max_files:
+                break
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in ALLOWED_AUDIO_EXTS:
+                continue
+            full_path = os.path.join(root_dir, fname)
+            safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", fname)[:40] + "_" + str(abs(hash(full_path)) % 1000000)
+            meta = _extract_local_metadata(full_path, safe_id + ext)
+            base = os.path.splitext(fname)[0]
+            parts = re.split(r"\s+[-—–]\s+", base, maxsplit=1)
+            fallback_artist = parts[0].strip() if len(parts) > 1 else os.path.basename(folder)
+            fallback_title = parts[1].strip() if len(parts) > 1 else base.strip()
+            tracks.append({
+                "id": None,
+                "sc_url": None,
+                "local_path": full_path,
+                "title": meta["title"] or fallback_title,
+                "artist": meta["artist"] or fallback_artist,
+                "duration": meta["duration"] or "",
+                "cover": meta["cover"] or "",
+                "source": "Локальный",
+            })
+        if len(tracks) >= max_files:
+            break
+
+    return {"folder_name": os.path.basename(folder) or "Локальная папка", "tracks": tracks}
+
+
+@app.get("/api/local/path")
+def serve_local_path(path: str):
+    target = os.path.abspath((path or "").strip())
+    if not _is_allowed_local_path(target):
+        raise HTTPException(status_code=404, detail="Локальный файл не найден")
+    return FileResponse(target)
+
+
 @app.post("/api/local/upload")
 async def upload_local_audio(request: Request, filename: str):
     safe = re.sub(r'[\\/:*?"<>|]+', "_", os.path.basename(filename)).strip()
@@ -910,6 +1165,13 @@ async def upload_local_audio(request: Request, filename: str):
     ext = os.path.splitext(safe)[1].lower()
     if ext not in ALLOWED_AUDIO_EXTS:
         raise HTTPException(status_code=400, detail="Неподдерживаемый формат аудиофайла")
+    stem, ext_raw = os.path.splitext(safe)
+    candidate = safe
+    counter = 1
+    while os.path.exists(os.path.join(LOCAL_DIR, candidate)):
+        candidate = f"{stem} ({counter}){ext_raw}"
+        counter += 1
+    safe = candidate
     target = os.path.join(LOCAL_DIR, safe)
     tmp_target = target + ".part"
     total = 0
@@ -939,7 +1201,8 @@ async def upload_local_audio(request: Request, filename: str):
             except Exception:
                 pass
         raise HTTPException(status_code=500, detail=f"Ошибка сохранения файла: {e}")
-    return {"filename": safe}
+    meta = _extract_local_metadata(target, safe)
+    return {"filename": safe, **meta}
 
 
 @app.get("/api/local/file/{filename}")
@@ -949,6 +1212,19 @@ def serve_local_audio(filename: str):
     if not os.path.exists(target):
         raise HTTPException(status_code=404, detail="Локальный файл не найден")
     return FileResponse(target)
+
+
+@app.delete("/api/local/file/{filename}")
+def delete_local_audio(filename: str):
+    safe = os.path.basename(filename)
+    target = os.path.join(LOCAL_DIR, safe)
+    if os.path.exists(target) and os.path.isfile(target):
+        try:
+            os.remove(target)
+            return {"removed": True}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Не удалось удалить файл: {e}")
+    return {"removed": False}
 
 @app.get("/api/cache/list")
 def list_offline_cache():
@@ -996,6 +1272,8 @@ def download_to_cache(payload: CacheDownloadPayload):
     }
     if is_sc and sc_oauth_token:
         ydl_opts["http_headers"] = {"Cookie": f"oauth_token={sc_oauth_token}"}
+    if proxy_url:
+        ydl_opts["proxy"] = proxy_url
 
     try:
         with get_ytdlp().YoutubeDL(ydl_opts) as ydl:
@@ -1132,6 +1410,85 @@ def get_cache_stats():
     return {"count": count, "size_bytes": total_bytes, "dir": APP_DATA_DIR}
 
 
+class FeedbackPayload(BaseModel):
+    category: str = "improve"
+    message: str
+    contact: str = ""
+    include_logs: bool = True
+
+
+class ClientErrorPayload(BaseModel):
+    source: str = "ui"
+    message: str
+
+
+@app.post("/api/system/log_error")
+def log_client_error(payload: ClientErrorPayload):
+    src = re.sub(r"[^a-zA-Z0-9_-]", "", payload.source or "ui")[:24] or "ui"
+    msg = (payload.message or "").strip()[:800]
+    if msg:
+        log_error(f"js:{src}", msg)
+    return {"ok": True}
+
+
+@app.post("/api/feedback")
+def submit_feedback(payload: FeedbackPayload):
+    global _last_feedback_ts
+    msg = (payload.message or "").strip()
+    if len(msg) < 5:
+        raise HTTPException(status_code=400, detail="Сообщение слишком короткое (минимум 5 символов)")
+    if len(msg) > 2000:
+        msg = msg[:2000]
+
+    endpoint = (feedback_endpoint or DEFAULT_FEEDBACK_URL).strip()
+    if not endpoint:
+        raise HTTPException(status_code=503, detail="Сервер обратной связи ещё не настроен")
+
+    now = time.time()
+    if now - _last_feedback_ts < 25:
+        raise HTTPException(status_code=429, detail="Подождите немного перед повторной отправкой")
+
+    logs_tail = ""
+    if payload.include_logs:
+        err_log = os.path.join(APP_DATA_DIR, "error.log")
+        if os.path.isfile(err_log):
+            try:
+                with open(err_log, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read()
+                logs_tail = content[-1000:].strip()
+            except Exception:
+                pass
+
+    body = json.dumps({
+        "category": payload.category if payload.category in ("bug", "feature", "improve", "remove") else "improve",
+        "message": msg,
+        "contact": (payload.contact or "").strip()[:120],
+        "version": f"v{APP_VERSION}",
+        "os": f"{platform.system()} {platform.release()}",
+        "logs": logs_tail,
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(
+            endpoint,
+            data=body,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": f"Dusk/{APP_VERSION}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status >= 400:
+                raise HTTPException(status_code=502, detail="Не удалось доставить сообщение")
+        _last_feedback_ts = now
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Ошибка отправки: {e}")
+
+
 @app.post("/api/system/open_data_dir")
 def open_data_dir():
     try:
@@ -1193,6 +1550,7 @@ def track_radio(video_id: str = None, query: str = None):
 def get_lyrics(video_id: str = None, title: str = None, artist: str = None, duration: float = None):
     synced = None
     plain = None
+    candidates = []
 
     if title:
         try:
@@ -1216,6 +1574,12 @@ def get_lyrics(video_id: str = None, title: str = None, artist: str = None, dura
                     best = synced_items[0]
                     synced = best["syncedLyrics"]
                     plain = best.get("plainLyrics")
+                    for it in synced_items[:5]:
+                        candidates.append({
+                            "label": f"{it.get('artistName') or ''} — {it.get('trackName') or ''} ({format_duration_sec(it.get('duration')) or '?'})".strip(" —"),
+                            "synced": it.get("syncedLyrics"),
+                            "plain": it.get("plainLyrics"),
+                        })
                 else:
                     if duration and duration > 0:
                         items.sort(key=lambda it: abs(float(it.get("duration") or 0) - duration))
@@ -1233,11 +1597,52 @@ def get_lyrics(video_id: str = None, title: str = None, artist: str = None, dura
         except Exception:
             pass
 
-    return {"synced": synced, "plain": plain}
+    return {"synced": synced, "plain": plain, "candidates": candidates}
 
 
 @app.get("/api/search")
-def search(q: str, sources: str = "yt,sc,sp"):
+def search(q: str, sources: str = "yt,sc,sp", kind: str = "songs"):
+    if kind == "albums":
+        try:
+            raw = get_ytmusic().search(q, filter="albums", limit=14)
+            albums = []
+            for item in raw:
+                bid = item.get("browseId")
+                if not bid:
+                    continue
+                thumbs = item.get("thumbnails") or []
+                artists = ", ".join([a["name"] for a in (item.get("artists") or []) if a.get("name")]) or ""
+                albums.append({
+                    "browse_id": bid,
+                    "title": item.get("title") or "Без названия",
+                    "artist": artists,
+                    "year": item.get("year") or "",
+                    "cover": thumbs[-1]["url"] if thumbs else "",
+                })
+            return {"albums": albums, "tracks": []}
+        except Exception:
+            return {"albums": [], "tracks": []}
+
+    if kind == "artists":
+        try:
+            raw = get_ytmusic().search(q, filter="artists", limit=14)
+            artists = []
+            for item in raw:
+                bid = item.get("browseId")
+                name = item.get("artist") or item.get("title") or ""
+                if not name:
+                    continue
+                thumbs = item.get("thumbnails") or []
+                artists.append({
+                    "browse_id": bid or "",
+                    "name": name,
+                    "subscribers": item.get("subscribers") or "",
+                    "avatar": thumbs[-1]["url"] if thumbs else "",
+                })
+            return {"artists": artists, "tracks": []}
+        except Exception:
+            return {"artists": [], "tracks": []}
+
     enabled = set(s.strip() for s in sources.split(",") if s.strip())
     if not enabled:
         enabled = {"yt"}
@@ -1258,12 +1663,66 @@ def search(q: str, sources: str = "yt,sc,sp"):
     return {"tracks": tracks}
 
 
+@app.get("/api/album")
+def get_album_page(browse_id: str):
+    if not browse_id:
+        raise HTTPException(status_code=400, detail="Не указан browse_id альбома")
+    try:
+        data = get_ytmusic().get_album(browse_id)
+        thumbs = data.get("thumbnails") or []
+        cover = thumbs[-1]["url"] if thumbs else ""
+        artists = ", ".join([a["name"] for a in (data.get("artists") or []) if a.get("name")]) or ""
+        raw_tracks = data.get("tracks") or []
+        tracks = format_yt_tracks(raw_tracks, filter_ai=False)
+        for t in tracks:
+            if not t.get("cover") and cover:
+                t["cover"] = cover
+            if (not t.get("artist") or t["artist"] == "Неизвестен") and artists:
+                t["artist"] = artists
+        return {
+            "title": data.get("title") or "Альбом",
+            "artist": artists,
+            "year": data.get("year") or "",
+            "cover": cover,
+            "track_count": data.get("trackCount") or len(tracks),
+            "tracks": tracks,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=404, detail=f"Альбом не найден: {e}")
+
+
+def _pick_progressive_audio(info: dict, prefer_m4a: bool = True):
+    formats = info.get("formats") or []
+    direct = []
+    for f in formats:
+        u = f.get("url") or ""
+        proto = (f.get("protocol") or "").lower()
+        if not u or ".m3u8" in u or "manifest" in proto or "m3u8" in proto:
+            continue
+        if proto and proto not in ("https", "http"):
+            continue
+        if f.get("acodec") == "none":
+            continue
+        is_audio_only = (f.get("vcodec") in (None, "none"))
+        ext = (f.get("ext") or "").lower()
+        ext_score = 2 if (prefer_m4a and ext == "m4a") else (1 if ext in ("mp3", "webm", "opus", "ogg", "mp4") else 0)
+        abr = float(f.get("abr") or f.get("tbr") or 0)
+        direct.append((1 if is_audio_only else 0, ext_score, abr, u, f.get("http_headers") or info.get("http_headers") or {}))
+    if direct:
+        direct.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+        return direct[0][3], direct[0][4]
+    u = info.get("url") or ""
+    if u and ".m3u8" not in u:
+        return u, (info.get("http_headers") or {})
+    return None, {}
+
+
 def extract_direct_stream(target_url: str, is_soundcloud: bool = False):
-    ydl_opts = {
+    base_opts = {
         "format": (
             "bestaudio[protocol=https]/bestaudio[protocol=http]/bestaudio[ext=mp3]/bestaudio/best"
             if is_soundcloud
-            else "bestaudio[ext=m4a]/bestaudio/best"
+            else "bestaudio[ext=m4a][protocol^=http]/bestaudio[protocol^=http]/bestaudio[ext=m4a]/bestaudio/best"
         ),
         "quiet": True,
         "no_warnings": True,
@@ -1273,30 +1732,50 @@ def extract_direct_stream(target_url: str, is_soundcloud: bool = False):
         "socket_timeout": 10,
     }
     if is_soundcloud and sc_oauth_token:
-        ydl_opts["http_headers"] = {"Cookie": f"oauth_token={sc_oauth_token}"}
+        base_opts["http_headers"] = {"Cookie": f"oauth_token={sc_oauth_token}"}
+    if proxy_url:
+        base_opts["proxy"] = proxy_url
 
-    with get_ytdlp().YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(target_url, download=False)
-        if is_soundcloud:
-            formats = info.get("formats") or []
-            progressive = [
-                f for f in formats
-                if f.get("url") and f.get("protocol") in ("https", "http") and ".m3u8" not in f.get("url", "")
-            ]
-            if progressive:
-                progressive.sort(key=lambda f: f.get("abr") or f.get("tbr") or 0, reverse=True)
-                return progressive[0]["url"]
-        return info.get("url")
+    if is_soundcloud:
+        with get_ytdlp().YoutubeDL(base_opts) as ydl:
+            info = ydl.extract_info(target_url, download=False)
+            u, hdrs = _pick_progressive_audio(info, prefer_m4a=False)
+            if u:
+                _remember_stream_headers(u, hdrs)
+            return u
+
+    client_attempts = [None, ["android_vr"], ["ios"], ["tv_embedded"]]
+    last_err = None
+    for clients in client_attempts:
+        opts = dict(base_opts)
+        if clients:
+            opts["extractor_args"] = {"youtube": {"player_client": clients}}
+        try:
+            with get_ytdlp().YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(target_url, download=False)
+                u, hdrs = _pick_progressive_audio(info, prefer_m4a=True)
+                if u:
+                    _remember_stream_headers(u, hdrs)
+                    return u
+        except Exception as e:
+            last_err = e
+            continue
+    if last_err:
+        raise last_err
+    return None
 
 
 @app.get("/api/stream")
-def get_stream(video_id: str = None, query: str = None, sc_url: str = None, fallback_query: str = None):
+def get_stream(video_id: str = None, query: str = None, sc_url: str = None, fallback_query: str = None, force: int = 0):
     now = time.time()
 
     if sc_url:
-        cached_url = _stream_cache_get(sc_url, now)
-        if cached_url:
-            return {"stream_url": cached_url, "resolved_id": video_id, "cached": True}
+        if force:
+            _stream_cache_drop(sc_url)
+        else:
+            cached_url = _stream_cache_get(sc_url, now)
+            if cached_url:
+                return {"stream_url": cached_url, "resolved_id": video_id, "cached": True}
 
         stream_url = None
         try:
@@ -1319,14 +1798,36 @@ def get_stream(video_id: str = None, query: str = None, sc_url: str = None, fall
             raise HTTPException(status_code=404, detail="Трек не найден")
         video_id = res[0]["videoId"]
 
-    cached_url = _stream_cache_get(video_id, now)
-    if cached_url:
-        return {"stream_url": cached_url, "resolved_id": video_id, "cached": True}
+    if force and video_id:
+        _stream_cache_drop(video_id)
+    elif video_id:
+        cached_url = _stream_cache_get(video_id, now)
+        if cached_url:
+            return {"stream_url": cached_url, "resolved_id": video_id, "cached": True}
 
     target_url = f"https://www.youtube.com/watch?v={video_id}"
-    stream_url = extract_direct_stream(target_url, is_soundcloud=False)
-    _stream_cache_set(video_id, stream_url, now)
-    return {"stream_url": stream_url, "resolved_id": video_id, "cached": False}
+    try:
+        stream_url = extract_direct_stream(target_url, is_soundcloud=False)
+        if not stream_url:
+            raise RuntimeError("Empty stream URL")
+        _stream_cache_set(video_id, stream_url, now)
+        return {"stream_url": stream_url, "resolved_id": video_id, "cached": False}
+    except Exception as first_err:
+        log_error("stream", f"video_id={video_id} err={first_err}")
+        if fallback_query:
+            try:
+                res = get_ytmusic().search(fallback_query, filter="songs", limit=3) or get_ytmusic().search(fallback_query, filter="videos", limit=3)
+                for item in (res or []):
+                    alt_id = item.get("videoId")
+                    if not alt_id or alt_id == video_id:
+                        continue
+                    alt_url = extract_direct_stream(f"https://www.youtube.com/watch?v={alt_id}", is_soundcloud=False)
+                    if alt_url:
+                        _stream_cache_set(alt_id, alt_url, now)
+                        return {"stream_url": alt_url, "resolved_id": alt_id, "cached": False}
+            except Exception:
+                pass
+        raise HTTPException(status_code=502, detail=f"Не удалось получить поток: {first_err}")
 
 @app.get("/api/artist")
 def get_artist_page(name: str = "", browse_id: str = None):

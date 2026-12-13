@@ -198,14 +198,18 @@ def resource_path(name: str) -> str:
     return os.path.join(base, name)
 
 
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def create_shortcut(lnk_path: str, target_exe: str, work_dir: str, icon_path: str):
     os.makedirs(os.path.dirname(lnk_path), exist_ok=True)
     ps = (
-        f'$s = (New-Object -ComObject WScript.Shell).CreateShortcut("{lnk_path}");'
-        f'$s.TargetPath = "{target_exe}";'
-        f'$s.WorkingDirectory = "{work_dir}";'
-        f'$s.IconLocation = "{icon_path}";'
-        f'$s.Save()'
+        f"$s = (New-Object -ComObject WScript.Shell).CreateShortcut({_ps_quote(lnk_path)});"
+        f"$s.TargetPath = {_ps_quote(target_exe)};"
+        f"$s.WorkingDirectory = {_ps_quote(work_dir)};"
+        f"$s.IconLocation = {_ps_quote(icon_path)};"
+        "$s.Save()"
     )
     subprocess.run(
         ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
@@ -222,6 +226,7 @@ def register_uninstall(target_dir: str, exe_path: str, icon_path: str):
         "Microsoft", "Windows", "Start Menu", "Programs", f"{APP_NAME}.lnk",
     )
     bat_code = f"""@echo off
+chcp 65001 >nul
 taskkill /f /im Dusk.exe >nul 2>&1
 del /f /q "{desktop_lnk}" >nul 2>&1
 del /f /q "{start_lnk}" >nul 2>&1

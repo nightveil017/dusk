@@ -70,6 +70,58 @@ class TestVersionAndHelpers(unittest.TestCase):
         self.assertTrue(mods & dusk_desktop.MOD_ALT)
         self.assertIsNone(dusk_desktop.parse_hotkey_combo("Space"))
         self.assertIsNone(dusk_desktop.parse_hotkey_combo(""))
+        media = dusk_desktop.parse_hotkey_combo("MediaPlayPause")
+        self.assertIsNotNone(media)
+        self.assertEqual(media[1], 0xB3)
+
+    def test_ps_quote_and_remote_url_validation(self):
+        self.assertEqual(dusk_app._ps_quote("C:\\Users\\O'Neil\\$app"), "'C:\\Users\\O''Neil\\$app'")
+        self.assertEqual(dusk_app._validate_remote_url("https://i.ytimg.com/vi/abc/hqdefault.jpg"), "https://i.ytimg.com/vi/abc/hqdefault.jpg")
+        for bad in ("http://127.0.0.1:8000/a", "http://localhost/test", "http://192.168.1.1/x", "file:///etc/passwd"):
+            with self.assertRaises(dusk_app.HTTPException):
+                dusk_app._validate_remote_url(bad)
+
+    def test_index_html_version_sync(self):
+        with open(dusk_app.resource_path("index.html"), "r", encoding="utf-8") as f:
+            html = f.read()
+        self.assertIn(f"v{APP_VERSION}", html)
+        self.assertNotIn("v0.5.1", html)
+
+    def test_install_update_rejects_non_github(self):
+        with self.assertRaises(dusk_app.HTTPException) as ctx:
+            dusk_app.install_update(dusk_app.UpdateInstallPayload(download_url="https://evil.example/Dusk_update.zip"))
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_pick_progressive_audio_skips_m3u8(self):
+        info = {
+            "formats": [
+                {"url": "https://cdn.example/master.m3u8", "protocol": "m3u8_native", "ext": "mp4", "abr": 256},
+                {"url": "https://cdn.example/audio.m4a", "protocol": "https", "ext": "m4a", "vcodec": "none", "acodec": "mp4a", "abr": 128},
+            ]
+        }
+        url, _hdrs = dusk_app._pick_progressive_audio(info, prefer_m4a=True)
+        self.assertEqual(url, "https://cdn.example/audio.m4a")
+
+    def test_scan_local_folder(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mp3_path = os.path.join(tmpdir, "Artist - Song.mp3")
+            txt_path = os.path.join(tmpdir, "notes.txt")
+            with open(mp3_path, "wb") as f:
+                f.write(b"ID3")
+            with open(txt_path, "w", encoding="utf-8") as f:
+                f.write("ignore")
+
+            res = dusk_app.scan_local_folder(dusk_app.ScanFolderPayload(folder=tmpdir))
+            self.assertEqual(len(res["tracks"]), 1)
+            self.assertEqual(res["tracks"][0]["artist"], "Artist")
+            self.assertEqual(res["tracks"][0]["title"], "Song")
+            self.assertTrue(dusk_app._is_allowed_local_path(mp3_path))
+            self.assertFalse(dusk_app._is_allowed_local_path(txt_path))
+
+    def test_feedback_validation(self):
+        with self.assertRaises(dusk_app.HTTPException) as ctx:
+            dusk_app.submit_feedback(dusk_app.FeedbackPayload(category="bug", message="hi"))
+        self.assertEqual(ctx.exception.status_code, 400)
 
     def test_prune_offline_cache(self):
         with tempfile.TemporaryDirectory() as tmpdir:
