@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dusk — Free Desktop Music Player for Windows</title>
+  <meta name="description" content="Ad-free desktop music player for Windows. YouTube Music, SoundCloud, Spotify, and local folders in one clean app." />
+  <meta property="og:title" content="Dusk — Desktop Music Player for Windows" />
+  <meta property="og:description" content="YouTube Music, SoundCloud, Spotify, local audio, synced lyrics, equalizer, mini-player over games, and zero ads." />
+  <meta property="og:image" content="assets/preview-player.jpg" />
+  <style>
+    :root {
+      --bg: #08090e;
+      --surface: rgba(255, 255, 255, 0.035);
+      --surface-hover: rgba(255, 255, 255, 0.065);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #ef4444;
+      --accent-2: #fbbf24;
+      --glow: rgba(239, 68, 68, 0.24);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(900px 520px at 15% -5%, rgba(239, 68, 68, 0.18), transparent 65%),
+        radial-gradient(800px 500px at 88% 8%, rgba(124, 92, 255, 0.14), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: blur(18px);
+      background: rgba(8, 9, 14, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; letter-spacing: -0.3px; }
+    .brand-icon {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: #050608; border: 1px solid rgba(251, 191, 36, 0.35);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 18px rgba(251, 191, 36, 0.18);
+    }
+    .brand-icon svg { width: 17px; height: 17px; fill: var(--accent-2); }
+
+    .nav-right { display: flex; align-items: center; gap: 10px; }
+    .lang-switch {
+      display: inline-flex; padding: 3px; border-radius: 9px;
+      background: var(--surface); border: 1px solid var(--border);
+    }
+    .lang-btn {
+      border: none; background: transparent; color: var(--muted);
+      padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .lang-btn.active { background: rgba(255, 255, 255, 0.12); color: #fff; }
+    .gh-link {
+      padding: 7px 14px; border-radius: 9px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface); color: #e2e8f0;
+      transition: 0.16s;
+    }
+    .gh-link:hover { background: var(--surface-hover); border-color: rgba(255,255,255,0.2); }
+
+    /* Hero */
+    .hero { padding: 64px 0 36px; text-align: center; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+      background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3);
+      color: #fecaca; margin-bottom: 20px;
+    }
+    .pill-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
+
+    h1 {
+      font-size: clamp(34px, 5.5vw, 56px);
+      font-weight: 800; letter-spacing: -1.2px; line-height: 1.08;
+      max-width: 780px; margin: 0 auto 18px;
+    }
+    .grad {
+      background: linear-gradient(120deg, #ffffff 30%, #fca5a5 75%, #fbbf24 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .subtitle {
+      font-size: clamp(15px, 2vw, 18px); color: var(--muted);
+      max-width: 640px; margin: 0 auto 30px;
+    }
+
+    .cta-row { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 10px;
+      padding: 14px 26px; border-radius: 12px; border: none; cursor: pointer;
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      color: #fff; font-size: 15px; font-weight: 700;
+      box-shadow: 0 12px 32px -6px rgba(239, 68, 68, 0.55);
+      transition: transform 0.16s, filter 0.16s;
+    }
+    .btn-primary:hover { transform: translateY(-2px); filter: brightness(1.08); }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 14px 22px; border-radius: 12px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: #e2e8f0; font-size: 15px; font-weight: 600; transition: 0.16s;
+    }
+    .btn-secondary:hover { background: var(--surface-hover); }
+    .meta-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+
+    /* Showcase */
+    .showcase { padding: 26px 0 64px; }
+    .tabs {
+      display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;
+    }
+    .tab-btn {
+      padding: 8px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: 0.16s;
+    }
+    .tab-btn:hover { color: #fff; background: var(--surface-hover); }
+    .tab-btn.active {
+      background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.55); color: #fff;
+    }
+
+    .frame {
+      position: relative; border-radius: 18px; overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #0d0f17;
+      box-shadow: 0 28px 80px -18px rgba(0, 0, 0, 0.85), 0 0 60px -20px var(--glow);
+      display: flex; align-items: center; justify-content: center;
+      min-height: 240px;
+    }
+    .frame img {
+      width: 100%; height: auto; display: block; max-height: 620px; object-fit: contain;
+    }
+    .frame.mini-view { padding: 48px 24px; background: radial-gradient(circle at 50% 50%, rgba(239,68,68,0.14), #0b0d13 70%); }
+    .frame.mini-view img { width: auto; max-width: 440px; border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.7); }
+
+    /* Features */
+    .section { padding: 40px 0 72px; }
+    .sec-title { text-align: center; font-size: clamp(24px, 3.5vw, 34px); font-weight: 800; margin-bottom: 10px; letter-spacing: -0.5px; }
+    .sec-sub { text-align: center; color: var(--muted); margin-bottom: 36px; font-size: 15px; }
+
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;
+    }
+    .card {
+      padding: 22px; border-radius: 16px;
+      background: var(--surface); border: 1px solid var(--border);
+      transition: transform 0.18s, border-color 0.18s, background 0.18s;
+    }
+    .card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.18); background: var(--surface-hover); }
+    .card-ico {
+      width: 38px; height: 38px; border-radius: 10px;
+      background: rgba(239, 68, 68, 0.14); color: #fca5a5;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; margin-bottom: 14px;
+    }
+    .card h3 { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+    .card p { font-size: 13.5px; color: var(--muted); }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border); padding: 28px 0;
+      text-align: center; color: var(--muted); font-size: 13px;
+    }
+    footer a { color: #e2e8f0; text-decoration: underline; text-underline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <div class="brand-icon">
+          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </div>
+        <span>Dusk</span>
+      </a>
+      <div class="nav-right">
+        <div class="lang-switch">
+          <button class="lang-btn" id="btnEn" onclick="setLang('en')">EN</button>
+          <button class="lang-btn" id="btnRu" onclick="setLang('ru')">RU</button>
+        </div>
+        <a class="gh-link" href="https://github.com/nightveil017/dusk" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero container">
+      <div class="pill">
+        <span class="pill-dot"></span>
+        <span id="verBadge" data-i18n="badge">Windows 10/11 • Free &amp; Open Source</span>
+      </div>
+      <h1><span class="grad" data-i18n="heroTitle">Your music. Zero ads. One clean desktop player.</span></h1>
+      <p class="subtitle" data-i18n="heroSub">
+        Stream from YouTube Music, SoundCloud, Spotify, and your local folders in a fast native Windows app with live visualizer, synced lyrics, and a gaming mini-player.
+      </p>
+      <div class="cta-row">
+        <a class="btn-primary" id="downloadBtn" href="https://github.com/nightveil017/dusk/releases/latest" target="_blank" rel="noopener">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span id="downloadLabel" data-i18n="dlBtn">Download Dusk_Setup.exe</span>
+        </a>
+        <a class="btn-secondary" href="#features" data-i18n="exploreBtn">Explore features</a>
+      </div>
+      <div class="meta-note" id="metaNote" data-i18n="metaNote">
+        No browser tabs • Automatic in-app updates • 100% free
+      </div>
+    </section>
+
+    <section class="showcase container">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="showPreview('player', this)" data-i18n="tabPlayer">Player &amp; Lyrics</button>
+        <button class="tab-btn" onclick="showPreview('zen', this)" data-i18n="tabZen">Zen Mode</button>
+        <button class="tab-btn" onclick="showPreview('mini', this)" data-i18n="tabMini">Mini-Player</button>
+        <button class="tab-btn" onclick="showPreview('settings', this)" data-i18n="tabSettings">Settings</button>
+      </div>
+      <div class="frame" id="previewFrame">
+        <img id="previewImg" src="assets/preview-player.jpg" alt="Dusk Player Preview" />
+      </div>
+    </section>
+
+    <section class="section container" id="features">
+      <h2 class="sec-title" data-i18n="featTitle">Everything you need, nothing you don't</h2>
+      <p class="sec-sub" data-i18n="featSub">Built for daily listening, gaming sessions, and full control over your library.</p>
+
+      <div class="grid">
+        <div class="card">
+          <div class="card-ico">🎵</div>
+          <h3 data-i18n="f1t">All sources in one place</h3>
+          <p data-i18n="f1d">Search tracks, albums, and artists across YouTube Music, SoundCloud, and Spotify, or add local music folders directly from disk with automatic tags &amp; covers.</p>
+        </div>
+        <div class="card">
+          <div class="card-ico">🎮</div>
+          <h3 data-i18n="f2t">Mini-player &amp; global hotkeys</h3>
+          <p data-i18n="f2d">Always-on-top mini-player with animated borders, hardware media keys, custom global hotkeys, and one-click Volume Ducking while in games or calls.</p>
+        </div>
+        <div class="card">
+          <div class="card-ico">🎛️</div>
+          <h3 data-i18n="f3t">EQ, visualizer &amp; Slowed/Nightcore</h3>
+          <p data-i18n="f3d">5-band equalizer, volume normalization, crossfade, live frequency wave seekbar, and speed control with optional pitch shift.</p>
+        </div>
+        <div class="card">
+          <div class="card-ico">🎤</div>
+          <h3 data-i18n="f4t">Synced karaoke lyrics</h3>
+          <p data-i18n="f4d">Automatic synced lyrics via LRCLIB with timing offset adjustment, multiple lyric variants, and click-to-seek on any line.</p>
+        </div>
+        <div class="card">
+          <div class="card-ico">💾</div>
+          <h3 data-i18n="f5t">Offline cache &amp; playlist import</h3>
+          <p data-i18n="f5d">Save tracks or entire playlists for offline listening with an auto-managed cache limit. Import playlists by URL from Spotify, YT Music, or SoundCloud.</p>
+        </div>
+        <div class="card">
+          <div class="card-ico">✨</div>
+          <h3 data-i18n="f6t">Discord RPC &amp; auto-updates</h3>
+          <p data-i18n="f6d">Cover-adaptive accent colors, Midnight / OLED / Graphite themes, Discord Rich Presence, system tray widget, and silent in-app updates.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <span data-i18n="footerText">Dusk is free open-source software for Windows.</span>
+      &nbsp;•&nbsp;
+      <a href="https://github.com/nightveil017/dusk" target="_blank" rel="noopener">GitHub</a>
+      &nbsp;•&nbsp;
+      <a href="https://github.com/nightveil017/dusk/releases" target="_blank" rel="noopener" data-i18n="releasesLink">All Releases</a>
+    </div>
+  </footer>
+
+  <script>
+    const PREVIEWS = {
+      player: { src: 'assets/preview-player.jpg', mini: false },
+      zen: { src: 'assets/preview-zen.jpg', mini: false },
+      mini: { src: 'assets/preview-mini.png', mini: true },
+      settings: { src: 'assets/preview-settings.png', mini: false },
+    };
+
+    const I18N = {
+      en: {
+        badge: 'Windows 10/11 • Free & Open Source',
+        heroTitle: 'Your music. Zero ads. One clean desktop player.',
+        heroSub: 'Stream from YouTube Music, SoundCloud, Spotify, and your local folders in a fast native Windows app with live visualizer, synced lyrics, and a gaming mini-player.',
+        dlBtn: 'Download Dusk_Setup.exe',
+        exploreBtn: 'Explore features',
+        metaNote: 'No browser tabs • Automatic in-app updates • 100% free',
+        tabPlayer: 'Player & Lyrics',
+        tabZen: 'Zen Mode',
+        tabMini: 'Mini-Player',
+        tabSettings: 'Settings',
+        featTitle: "Everything you need, nothing you don't",
+        featSub: 'Built for daily listening, gaming sessions, and full control over your library.',
+        f1t: 'All sources in one place',
+        f1d: 'Search tracks, albums, and artists across YouTube Music, SoundCloud, and Spotify, or add local music folders directly from disk with automatic tags & covers.',
+        f2t: 'Mini-player & global hotkeys',
+        f2d: 'Always-on-top mini-player with animated borders, hardware media keys, custom global hotkeys, and one-click Volume Ducking while in games or calls.',
+        f3t: 'EQ, visualizer & Slowed/Nightcore',
+        f3d: '5-band equalizer, volume normalization, crossfade, live frequency wave seekbar, and speed control with optional pitch shift.',
+        f4t: 'Synced karaoke lyrics',
+        f4d: 'Automatic synced lyrics via LRCLIB with timing offset adjustment, multiple lyric variants, and click-to-seek on any line.',
+        f5t: 'Offline cache & playlist import',
+        f5d: 'Save tracks or entire playlists for offline listening with an auto-managed cache limit. Import playlists by URL from Spotify, YT Music, or SoundCloud.',
+        f6t: 'Discord RPC & auto-updates',
+        f6d: 'Cover-adaptive accent colors, Midnight / OLED / Graphite themes, Discord Rich Presence, system tray widget, and silent in-app updates.',
+        footerText: 'Dusk is free open-source software for Windows.',
+        releasesLink: 'All Releases',
+      },
+      ru: {
+        badge: 'Windows 10/11 • Бесплатно и Open Source',
+        heroTitle: 'Твоя музыка. Без рекламы. В одном плеере.',
+        heroSub: 'YouTube Music, SoundCloud, Spotify и локальные папки с диска в лёгком десктоп-приложении с живым визуализатором, караоке-текстами и мини-плеером поверх игр.',
+        dlBtn: 'Скачать Dusk_Setup.exe',
+        exploreBtn: 'Возможности',
+        metaNote: 'Без вкладок браузера • Встроенные автообновления • 100% бесплатно',
+        tabPlayer: 'Плеер и текст',
+        tabZen: 'Zen-режим',
+        tabMini: 'Мини-плеер',
+        tabSettings: 'Настройки',
+        featTitle: 'Всё нужное — без лишнего шума',
+        featSub: 'Создан для ежедневного прослушивания, игр и полного контроля над библиотекой.',
+        f1t: 'Все площадки в одном окне',
+        f1d: 'Поиск треков, альбомов и исполнителей в YouTube Music, SoundCloud и Spotify, а также подключение локальных папок с чтением тегов и обложек.',
+        f2t: 'Мини-плеер и глобальные клавиши',
+        f2d: 'Компактное окно поверх игр с анимацией рамки, поддержка медиа-клавиш, глобальные хоткеи и мгновенное приглушение звука (Ducking).',
+        f3t: 'Эквалайзер и Slowed / Nightcore',
+        f3d: '5-полосный эквалайзер, нормализация громкости, кроссфейд, живая волна перемотки и управление скоростью со сменой тона.',
+        f4t: 'Синхронизированные тексты',
+        f4d: 'Автопоиск караоке-текстов через LRCLIB, выбор подходящего варианта, сдвиг тайминга и перемотка кликом по строке.',
+        f5t: 'Офлайн-кэш и импорт плейлистов',
+        f5d: 'Сохраняй треки и плейлисты офлайн с автолимитом размера кэша. Перенос плейлистов по ссылке из Spotify, YT Music и SoundCloud.',
+        f6t: 'Discord RPC и автообновления',
+        f6d: 'Акцент под цвет обложки, темы Полночь / OLED / Графит, статус в Discord, виджет в трее и тихие обновления прямо в приложении.',
+        footerText: 'Dusk — бесплатный open-source плеер для Windows.',
+        releasesLink: 'Все релизы',
+      }
+    };
+
+    let currentLang = (navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+    let latestVersion = '';
+
+    function setLang(lang) {
+      currentLang = lang === 'ru' ? 'ru' : 'en';
+      document.documentElement.lang = currentLang;
+      document.getElementById('btnEn').classList.toggle('active', currentLang === 'en');
+      document.getElementById('btnRu').classList.toggle('active', currentLang === 'ru');
+      const dict = I18N[currentLang];
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.dataset.i18n;
+        if (dict[key]) el.textContent = dict[key];
+      });
+      if (latestVersion) {
+        document.getElementById('downloadLabel').textContent =
+          currentLang === 'ru' ? `Скачать Dusk ${latestVersion}` : `Download Dusk ${latestVersion}`;
+      }
+    }
+
+    function showPreview(key, btn) {
+      const item = PREVIEWS[key];
+      if (!item) return;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.getElementById('previewImg').src = item.src;
+      document.getElementById('previewFrame').classList.toggle('mini-view', item.mini);
+    }
+
+    async function loadLatestRelease() {
+      try {
+        const res = await fetch('https://api.github.com/repos/nightveil017/dusk/releases/latest');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.tag_name) {
+          latestVersion = data.tag_name;
+          document.getElementById('downloadLabel').textContent =
+            currentLang === 'ru' ? `Скачать Dusk ${latestVersion}` : `Download Dusk ${latestVersion}`;
+        }
+        const setupAsset = (data.assets || []).find(a => a.name && a.name.toLowerCase().endsWith('.exe'));
+        if (setupAsset && setupAsset.browser_download_url) {
+          document.getElementById('downloadBtn').href = setupAsset.browser_download_url;
+        }
+      } catch {}
+    }
+
+    setLang(currentLang);
+    loadLatestRelease();
+  </script>
+</body>
+</html>
