@@ -72,6 +72,14 @@ load_dotenv(ENV_PATH)
 app = FastAPI()
 
 
+@app.middleware("http")
+async def disable_static_cache(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return response
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     import traceback
@@ -1729,7 +1737,7 @@ def extract_direct_stream(target_url: str, is_soundcloud: bool = False):
         "noplaylist": True,
         "skip_download": True,
         "cachedir": False,
-        "socket_timeout": 10,
+        "socket_timeout": 6,
     }
     if is_soundcloud and sc_oauth_token:
         base_opts["http_headers"] = {"Cookie": f"oauth_token={sc_oauth_token}"}
@@ -1744,7 +1752,7 @@ def extract_direct_stream(target_url: str, is_soundcloud: bool = False):
                 _remember_stream_headers(u, hdrs)
             return u
 
-    client_attempts = [None, ["android_vr"], ["ios"], ["tv_embedded"]]
+    client_attempts = [None, ["android_vr"]]
     last_err = None
     for clients in client_attempts:
         opts = dict(base_opts)
@@ -1816,7 +1824,7 @@ def get_stream(video_id: str = None, query: str = None, sc_url: str = None, fall
         log_error("stream", f"video_id={video_id} err={first_err}")
         if fallback_query:
             try:
-                res = get_ytmusic().search(fallback_query, filter="songs", limit=3) or get_ytmusic().search(fallback_query, filter="videos", limit=3)
+                res = get_ytmusic().search(fallback_query, filter="songs", limit=1) or get_ytmusic().search(fallback_query, filter="videos", limit=1)
                 for item in (res or []):
                     alt_id = item.get("videoId")
                     if not alt_id or alt_id == video_id:

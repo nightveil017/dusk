@@ -2350,37 +2350,52 @@ if (sInp) {
       });
     }
 
-    async function playTrack(track, seekTo = 0, retryCount = 0) {
+    let _playToken = 0;
+    let _streamAbort = null;
+
+    async function playTrack(track, seekTo = 0, retryCount = 0, tokenOverride = null) {
+      const myToken = tokenOverride ?? (++_playToken);
+      if (_streamAbort) { try { _streamAbort.abort(); } catch {} _streamAbort = null; }
       clearInterval(fadeTimer); pendingResumeTime = 0;
+
       if (retryCount === 0 && settings.crossfade && !audio.paused && audio.src) {
-        const outMs = Math.min(900, Math.round((settings.crossfadeSec || 3) * 180));
+        const outMs = Math.min(700, Math.round((settings.crossfadeSec || 3) * 140));
         await fadeVolumeTo(0, outMs);
+        if (myToken !== _playToken) return;
       }
 
-      currentTrack = track;
-      lyricsTrackKey = null; syncedLines = []; plainLyrics = null; activeLyricIdx = -1;
-      lyricsManualScroll = false; clearTimeout(lyricsResumeTimer);
-
-      initWaveSeek(`${track.title}_${track.artist}`);
-
-      ['nowTitle', 'rpTitle', 'zenTitle', 'miniTitle'].forEach(id => document.getElementById(id).innerText = track.title);
-      ['rpArtist', 'zenArtist', 'miniArtist'].forEach(id => document.getElementById(id).innerText = track.artist);
       const nowArtistEl = document.getElementById('nowArtist');
-      nowArtistEl.innerText = 'Загрузка...';
-      nowArtistEl.title = 'Найти треки исполнителя';
-      ['nowCover', 'rpCover', 'zenCover', 'miniCover'].forEach(id => setCoverImg(document.getElementById(id), track.cover));
-      if (track.cover) {
-        setZenBackdrop(track.cover);
-        if (settings.coverAccent) extractCoverColor(track.cover);
-      } else {
-        setZenBackdrop('');
-      }
-
-      if (!settings.keepSpeed) setSpeed(1.0);
-      updateNowLikeUI(); refreshVisibleLists(); setLoadingState(true); saveSession(true);
-
       const cachedFile = (!track.local_file && !track.local_path) ? offlineCache[getCacheKey(track)] : null;
       try {
+        currentTrack = track;
+        lyricsTrackKey = null; syncedLines = []; plainLyrics = null; activeLyricIdx = -1;
+        lyricsManualScroll = false; clearTimeout(lyricsResumeTimer);
+
+        initWaveSeek(`${track.title}_${track.artist}`);
+
+        ['nowTitle', 'rpTitle', 'zenTitle', 'miniTitle'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = track.title || '';
+        });
+        ['rpArtist', 'zenArtist', 'miniArtist'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.innerText = track.artist || '';
+        });
+        if (nowArtistEl) {
+          nowArtistEl.innerText = 'Загрузка...';
+          nowArtistEl.title = 'Найти треки исполнителя';
+        }
+        ['nowCover', 'rpCover', 'zenCover', 'miniCover'].forEach(id => setCoverImg(document.getElementById(id), track.cover));
+        if (track.cover) {
+          setZenBackdrop(track.cover);
+          if (settings.coverAccent) extractCoverColor(track.cover);
+        } else {
+          setZenBackdrop('');
+        }
+
+        if (!settings.keepSpeed) setSpeed(1.0);
+        updateNowLikeUI(); refreshVisibleLists(); setLoadingState(true); saveSession(true);
+
         let directUrl = '';
         if (track.local_path) {
           directUrl = `/api/local/path?path=${encodeURIComponent(track.local_path)}`;
@@ -2389,12 +2404,21 @@ if (sInp) {
         } else if (cachedFile) {
           directUrl = `/api/cache/file/${encodeURIComponent(cachedFile)}`;
         } else {
-          const res = await fetch(`/api/stream?${buildStreamParams(track, retryCount > 0)}`);
-          const data = await res.json();
-          if (!res.ok || !data.stream_url) throw new Error(data.detail || 'Нет потока');
-          if (data.resolved_id && !track.id) track.id = data.resolved_id;
-          directUrl = data.stream_url;
+          const ctrl = new AbortController();
+          _streamAbort = ctrl;
+          const timer = setTimeout(() => ctrl.abort(), 16000);
+          try {
+            const res = await fetch(`/api/stream?${buildStreamParams(track, retryCount > 0)}`, { signal: ctrl.signal });
+            const data = await res.json();
+            if (!res.ok || !data.stream_url) throw new Error(data.detail || 'Нет потока');
+            if (data.resolved_id && !track.id) track.id = data.resolved_id;
+            directUrl = data.stream_url;
+          } finally {
+            clearTimeout(timer);
+            if (_streamAbort === ctrl) _streamAbort = null;
+          }
         }
+        if (myToken !== _playToken) return;
 
         const needGraph = !!settings.eqEnabled || !!settings.liveVisualizer || !!settings.normalizeVolume;
         if (needGraph) initAudioGraph();
@@ -2412,7 +2436,12 @@ if (sInp) {
             if (audio.duration && seekTo < audio.duration - 2) audio.currentTime = seekTo;
           }, { once: true });
         }
-        await audio.play();
+        await Promise.race([
+          audio.play(),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('Таймаут запуска аудио')), 15000))
+        ]);
+        if (myToken !== _playToken) return;
+
         if (settings.crossfade) {
           const inMs = Math.min(2500, Math.round((settings.crossfadeSec || 3) * 350));
           fadeVolumeTo(targetVolume, inMs);
@@ -2421,17 +2450,20 @@ if (sInp) {
         addToHistory(track);
         recordTrackPlay(track);
         setLoadingState(false); setPlayIcon(true);
-        nowArtistEl.innerText = track.artist;
+        if (nowArtistEl) nowArtistEl.innerText = track.artist;
 
         updateMediaSession(track); updateRecommendations(track); prefetchNext(); refreshVisibleLists(); renderPanels();
         syncDiscordRpc(true);
       } catch (err) {
+        if (myToken !== _playToken || err?.name === 'AbortError') return;
         if (retryCount === 0 && !track.local_file && !track.local_path && !cachedFile) {
-          return playTrack(track, seekTo, 1);
+          return playTrack(track, seekTo, 1, myToken);
         }
         setLoadingState(false); setPlayIcon(false);
-        nowArtistEl.innerText = 'Ошибка загрузки';
-        nowArtistEl.title = err?.message || 'Ошибка воспроизведения';
+        if (nowArtistEl) {
+          nowArtistEl.innerText = 'Ошибка загрузки';
+          nowArtistEl.title = err?.message || 'Ошибка воспроизведения';
+        }
         reportClientError('player', `${track.source || ''} | ${track.artist || ''} - ${track.title || ''} | id=${track.id || ''} | ${err?.message || 'Load error'}`);
       }
     }
