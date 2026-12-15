@@ -1,4 +1,5 @@
 .env
+.env.local
 __pycache__/
 build/
 dist/
@@ -7,4 +8,6 @@ release/
 !Dusk.spec
 *.mp4
 make_tiktok.py
+make_promo_v2.py
 .pytest_cache/
+node_modules/

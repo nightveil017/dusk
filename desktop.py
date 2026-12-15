@@ -15,7 +15,7 @@ import subprocess
 import socket
 import traceback
 
-from app import app, APP_DATA_DIR, resource_path, close_discord_rpc
+from app import app, APP_DATA_DIR, API_TOKEN, resource_path, close_discord_rpc
 
 
 def ensure_stdio():
@@ -188,12 +188,15 @@ def run_server():
 
 def wait_for_server(timeout: float = 10.0) -> bool:
     deadline = time.time() + timeout
-    url = f"http://{HOST}:{PORT}/api/integrations"
+    req = urllib.request.Request(
+        f"http://{HOST}:{PORT}/api/integrations",
+        headers={"X-Dusk-Token": API_TOKEN},
+    )
     while time.time() < deadline:
         if _server_error:
             return False
         try:
-            with urllib.request.urlopen(url, timeout=0.5):
+            with urllib.request.urlopen(req, timeout=0.5):
                 return True
         except Exception:
             time.sleep(0.15)
@@ -305,14 +308,15 @@ class TrayWidget:
 
         def _worker():
             try:
+                is_local = url.startswith("/") or url.startswith(f"http://{HOST}:{PORT}/")
                 full_url = f"http://{HOST}:{PORT}{url}" if url.startswith("/") else url
-                req = urllib.request.Request(
-                    full_url,
-                    headers={
-                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-                        "Referer": "https://music.youtube.com/",
-                    },
-                )
+                headers = {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                    "Referer": "https://music.youtube.com/",
+                }
+                if is_local:
+                    headers["X-Dusk-Token"] = API_TOKEN
+                req = urllib.request.Request(full_url, headers=headers)
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     data = resp.read()
                 img = Image.open(io.BytesIO(data)).convert("RGBA").resize((46, 46), Image.LANCZOS)
@@ -849,10 +853,18 @@ class WindowAPI:
                     ctypes.windll.user32.SetForegroundWindow(hwnd)
             except Exception:
                 pass
+            threading.Thread(
+                target=lambda: self._window.evaluate_js("window.setWindowHidden && window.setWindowHidden(false)"),
+                daemon=True,
+            ).start()
 
     def close_window(self, minimize_to_tray: bool = True):
         self.save_window_state()
         if minimize_to_tray and self._tray is not None and self._window:
+            threading.Thread(
+                target=lambda: self._window.evaluate_js("window.setWindowHidden && window.setWindowHidden(true)"),
+                daemon=True,
+            ).start()
             self._window.hide()
             return
         self.quit_app()

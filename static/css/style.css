@@ -51,13 +51,15 @@
     .eq-bars { display: inline-flex; align-items: flex-end; justify-content: center; gap: 2px; height: 14px; width: 16px; }
     .eq-bars span {
       width: 2.5px; height: 100%; background: var(--accent); border-radius: 2px;
-      transform-origin: bottom; animation: eqBounce 0.75s ease-in-out infinite alternate;
+      transform-origin: bottom; will-change: transform;
+      animation: eqBounce 0.75s ease-in-out infinite alternate;
     }
     .eq-bars span:nth-child(1) { animation-delay: 0s; height: 65%; }
     .eq-bars span:nth-child(2) { animation-delay: 0.22s; height: 100%; }
     .eq-bars span:nth-child(3) { animation-delay: 0.42s; height: 75%; }
     body:not(.is-playing) .eq-bars span { animation-play-state: paused; transform: scaleY(0.35); }
     @keyframes eqBounce { 0% { transform: scaleY(0.25); } 100% { transform: scaleY(1); } }
+    body.app-hidden *, body.app-hidden *::before, body.app-hidden *::after { animation-play-state: paused !important; }
 
     .workspace {
       flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative;
@@ -66,7 +68,7 @@
     }
     .workspace.swapped { flex-direction: row-reverse; }
 
-    .splitter { width: 5px; cursor: col-resize; background: transparent; position: relative; z-index: 15; flex-shrink: 0; }
+    .splitter { width: 5px; cursor: col-resize; background: transparent; position: relative; z-index: 32; flex-shrink: 0; }
     .splitter::after {
       content: ''; position: absolute; top: 0; bottom: 0; left: 2px; width: 1px;
       background: var(--border); transition: background 0.2s, width 0.2s;
@@ -79,7 +81,7 @@
     .sidebar {
       width: 240px; min-width: 180px; max-width: 360px; flex-shrink: 0;
       background: var(--sidebar); padding: 14px 12px;
-      display: flex; flex-direction: column; gap: 14px; z-index: 2;
+      display: flex; flex-direction: column; gap: 14px; position: relative; z-index: 30;
       overflow: hidden; transition: width 0.2s ease, background 0.3s ease;
     }
     body.resizing .sidebar, body.resizing .right-panel { transition: none !important; }
@@ -155,6 +157,7 @@
     .main {
       flex: 1; min-width: 280px; overflow-y: auto; padding: 18px 26px 48px; z-index: 1;
       container-type: inline-size; container-name: main;
+      will-change: scroll-position;
     }
     .main::-webkit-scrollbar { width: 6px; }
     .main::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 3px; }
@@ -239,13 +242,17 @@
     .tracks-container.list .track {
       display: grid; grid-template-columns: 28px 44px 1fr 90px 54px 36px;
       align-items: center; gap: 12px; padding: 7px 12px; border-radius: 11px;
-      border: 1px solid transparent; transition: 0.16s; cursor: pointer;
+      border: 1px solid transparent; cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+      contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 58px;
     }
     .tracks-container.compact { display: flex; flex-direction: column; gap: 2px; }
     .tracks-container.compact .track {
       display: grid; grid-template-columns: 26px 1fr 86px 50px 36px;
       align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px;
-      border: 1px solid transparent; transition: 0.14s; cursor: pointer;
+      border: 1px solid transparent; cursor: pointer;
+      transition: background-color 0.14s ease, border-color 0.14s ease;
+      contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 38px;
     }
     .tracks-container.compact .t-cover { display: none; }
     .tracks-container.compact .t-info { display: flex; align-items: baseline; gap: 10px; }
@@ -255,18 +262,20 @@
     .tracks-container.grid .track {
       display: flex; flex-direction: column; align-items: stretch; gap: 9px;
       padding: 11px; border-radius: 14px; background: var(--surface);
-      border: 1px solid var(--border); cursor: pointer; transition: 0.2s; position: relative;
+      border: 1px solid var(--border); cursor: pointer; position: relative;
+      transition: background-color 0.18s ease, transform 0.18s ease;
+      contain: layout style paint; content-visibility: auto; contain-intrinsic-size: auto 230px;
     }
     .tracks-container.grid .track:hover { transform: translateY(-3px); background: var(--surface-hover); }
     .tracks-container.grid .t-num, .tracks-container.grid .t-dur { display: none; }
     .tracks-container.grid .t-cover { width: 100%; aspect-ratio: 1/1; height: auto; border-radius: 10px; }
     .tracks-container.grid .t-src {
       position: absolute; top: 17px; left: 17px;
-      background: rgba(8, 10, 16, 0.84); border: 1px solid rgba(255,255,255,0.16);
-      color: #f3f4f6; backdrop-filter: blur(8px); opacity: 0; transition: opacity 0.18s ease;
+      background: rgba(8, 10, 16, 0.9); border: 1px solid rgba(255,255,255,0.16);
+      color: #f3f4f6; opacity: 0; transition: opacity 0.18s ease;
     }
     .tracks-container.grid .track:hover .t-src { opacity: 1; }
-    .tracks-container.grid .t-actions { position: absolute; top: 15px; right: 15px; background: rgba(9,10,15,0.72); border-radius: 8px; backdrop-filter: blur(6px); }
+    .tracks-container.grid .t-actions { position: absolute; top: 15px; right: 15px; background: rgba(9,10,15,0.86); border-radius: 8px; }
 
     @container main (max-width: 660px) {
       .tracks-container.list .track { grid-template-columns: 24px 42px 1fr 50px 34px; gap: 10px; }
@@ -310,7 +319,7 @@
     .right-panel {
       width: 360px; min-width: 270px; max-width: 560px; flex-shrink: 0;
       background: var(--panel-bg);
-      display: flex; flex-direction: column; overflow: hidden; z-index: 2;
+      display: flex; flex-direction: column; overflow: hidden; position: relative; z-index: 30;
     }
     .right-panel.hidden { display: none; }
 
@@ -395,6 +404,24 @@
     .panel-body.lyrics-mode {
       mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
       -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 88%, transparent 100%);
+    }
+    .panel-body.companion-mode {
+      overflow: hidden; padding: 8px 10px 10px; display: flex; flex-direction: column;
+    }
+    .companion-dock {
+      position: relative; flex: 1; width: 100%; min-height: 220px;
+      border-radius: 14px; overflow: hidden;
+      border: 1px solid var(--border);
+      background:
+        radial-gradient(ellipse 80% 55% at 50% 92%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 72%),
+        linear-gradient(180deg, rgba(255,255,255,0.015) 0%, rgba(0,0,0,0.22) 100%);
+    }
+    .companion-floor {
+      position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+      width: 68%; height: 22px; border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(0,0,0,0.62) 0%, rgba(0,0,0,0.22) 55%, transparent 78%);
+      box-shadow: 0 0 28px color-mix(in srgb, var(--accent) 26%, transparent);
+      pointer-events: none;
     }
 
     .upnext-item {
@@ -718,7 +745,7 @@
     /* Нижний плеер */
     .player-bar {
       height: 86px; flex-shrink: 0; background: var(--bar-bg);
-      border-top: 1px solid var(--border); backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
       padding: 0 20px;
       display: grid;
       grid-template-columns: minmax(220px, 285px) minmax(24px, 1fr) minmax(350px, 540px) minmax(24px, 1fr) minmax(220px, 275px);
@@ -989,8 +1016,7 @@
     #waveSeek.canvas-viz .wave-bar { visibility: hidden; }
     #waveSeek.canvas-viz #waveCanvas { display: block; }
     .wave-seek.line-mode .wave-line-fill {
-      box-shadow: 0 0 calc(10px + var(--beat-glow, 0px)) var(--accent);
-      transition: box-shadow 0.08s linear;
+      box-shadow: 0 0 8px var(--accent-glow);
     }
 
     .vc-seek.curve svg { width: 100%; height: 24px; stroke: var(--accent); stroke-width: 2.2; fill: none; filter: drop-shadow(0 0 6px var(--accent-glow)); }
@@ -1075,11 +1101,11 @@
     }
     body:not(.is-playing) .mini-player[data-border-anim="neon"]::before { animation-play-state: paused; opacity: 0.35; }
 
-    /* 2. Пульс под басы */
+    /* 2. Пульс под басы (compositor-only opacity, no per-frame box-shadow repaint) */
     .mini-player[data-border-anim="pulse"]::before {
-      opacity: 1;
-      border: 1.5px solid color-mix(in srgb, var(--accent) calc(28% + var(--mini-bass, 0) * 72%), transparent);
-      box-shadow: inset 0 0 calc(8px + var(--mini-bass, 0) * 20px) color-mix(in srgb, var(--accent) calc(18% + var(--mini-bass, 0) * 52%), transparent);
+      opacity: calc(0.25 + var(--mini-bass, 0) * 0.75);
+      border: 1.5px solid var(--accent);
+      will-change: opacity;
     }
 
     /* 3. Мягкий перелив (Aurora) */
@@ -1111,8 +1137,8 @@
     .vc-anim.a-aurora { border: 2px solid transparent; background: linear-gradient(#12141c, #12141c) padding-box, linear-gradient(120deg, var(--accent), #38bdf8, #a855f7) border-box; }
     .vc-anim.a-edges { border-left: 2.5px solid var(--accent); border-right: 2.5px solid var(--accent); background: linear-gradient(90deg, var(--accent-glow), transparent 32%, transparent 68%, var(--accent-glow)); }
   
-  body:not(.is-playing) .mini-player[data-border-anim="neon"]::before { animation-play-state: running; opacity: 1; }
-  body:not(.is-playing) .mini-player[data-border-anim="aurora"]::before { animation-play-state: running; opacity: 0.95; }
+    /* Pause mini-preview animations whenever settings overlay is closed */
+    #settingsView:not(.open) .mini-preview-card::before { animation-play-state: paused !important; }
   
   /* === STUDIO SETTINGS REDESIGN === */
     .set-tabs {

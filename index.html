@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <title>Dusk</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=0.7.1" />
+  <link rel="stylesheet" href="/static/css/style.css?v=0.7.2" />
 </head>
 <body>
   <div class="toast" id="toast"></div>
@@ -322,7 +322,7 @@
           </div>
           <input class="set-sb-search" id="setSearchInput" placeholder="Поиск настроек..." oninput="filterSettings(this.value)" />
           <nav class="set-nav">
-            <div id="setSbVer" style="padding: 8px 10px 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border);">Dusk v0.7.1</div>
+            <div id="setSbVer" style="padding: 8px 10px 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border);">Dusk v0.7.2</div>
             <div class="set-nav-grp">
               <div class="set-nav-lbl">Интерфейс</div>
               <button class="set-tab-btn active" id="stab-appearance" onclick="switchSettingsCat('appearance')">
@@ -892,7 +892,7 @@
                     <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
                   </div>
                   <div>
-                    <div class="dusk-hero-title">Dusk <span class="status-pill" id="verPill" style="cursor:pointer;" onclick="openChangelogModal()" title="Открыть историю версий">v0.7.1</span></div>
+                    <div class="dusk-hero-title">Dusk <span class="status-pill" id="verPill" style="cursor:pointer;" onclick="openChangelogModal()" title="Открыть историю версий">v0.7.2</span></div>
                     <div class="dusk-hero-sub" id="updateStatusText">Автообновление через GitHub Releases</div>
                   </div>
                 </div>
@@ -1066,6 +1066,7 @@
         <button class="tab-btn active" data-ptab="queue" onclick="switchPanelTab('queue')">Очередь (<span class="upnext-cnt">0</span>)</button>
         <button class="tab-btn" data-ptab="lyrics" onclick="switchPanelTab('lyrics')">Текст</button>
         <button class="tab-btn" data-ptab="related" onclick="switchPanelTab('related')">Похожие</button>
+        <button class="tab-btn" id="ptab-companion" data-ptab="companion" style="display:none;" onclick="switchPanelTab('companion')">Companion</button>
       </div>
       <div class="panel-body" id="panelBody"></div>
     </aside>
@@ -1430,6 +1431,6 @@
   </div>
   
   <audio id="audio"></audio>
-  <script src="/static/js/app.js?v=0.7.1"></script>
+  <script type="module" src="/static/js/main.js?v=0.7.2"></script>
 </body>
 </html>

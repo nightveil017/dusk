@@ -4,6 +4,7 @@ import shutil
 import re
 import json
 import time
+import secrets
 import platform
 import tempfile
 import threading
@@ -42,8 +43,13 @@ LOCAL_DIR = os.path.join(APP_DATA_DIR, "local")
 os.makedirs(LOCAL_DIR, exist_ok=True)
 CACHE_DIR = os.path.join(APP_DATA_DIR, "cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
+BACKUPS_DIR = os.path.join(APP_DATA_DIR, "backups")
+os.makedirs(BACKUPS_DIR, exist_ok=True)
+PLAYLIST_COVERS_DIR = os.path.join(APP_DATA_DIR, "playlist_covers")
+os.makedirs(PLAYLIST_COVERS_DIR, exist_ok=True)
 ENV_PATH = os.path.join(APP_DATA_DIR, ".env")
 ERROR_LOG_PATH = os.path.join(APP_DATA_DIR, "error.log")
+API_TOKEN = secrets.token_urlsafe(32)
 _error_log_lock = threading.Lock()
 
 
@@ -69,13 +75,47 @@ if not os.path.exists(ENV_PATH) and os.path.exists(".env"):
 
 load_dotenv(ENV_PATH)
 
+_PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+_ENV_LOCAL_PATH = os.path.join(_PROJECT_ROOT, ".env.local")
+if not getattr(sys, "frozen", False) and os.path.isfile(_ENV_LOCAL_PATH):
+    load_dotenv(_ENV_LOCAL_PATH, override=True)
+
+_COMPANION_FLAG = (
+    os.getenv("VITE_ENABLE_COMPANION")
+    or os.getenv("ENABLE_COMPANION")
+    or os.getenv("DUSK_ENABLE_COMPANION")
+    or ""
+).strip().lower() in ("1", "true", "yes", "on")
+_COMPANION_SRC_DIR = os.path.join(_PROJECT_ROOT, "src", "companion")
+_COMPANION_ASSETS_DIR = os.path.join(_PROJECT_ROOT, "docs", "assets", "companion")
+COMPANION_AVAILABLE = (
+    not getattr(sys, "frozen", False)
+    and _COMPANION_FLAG
+    and os.path.isdir(_COMPANION_SRC_DIR)
+)
+
 app = FastAPI()
+
+if COMPANION_AVAILABLE:
+    app.mount("/companion-src", StaticFiles(directory=_COMPANION_SRC_DIR), name="companion_src")
+    if os.path.isdir(_COMPANION_ASSETS_DIR):
+        app.mount("/companion-assets", StaticFiles(directory=_COMPANION_ASSETS_DIR), name="companion_assets")
+
+
+@app.middleware("http")
+async def require_api_token(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path != "/api/system/wakeup":
+        provided = request.headers.get("x-dusk-token") or request.query_params.get("token") or ""
+        if not provided or not secrets.compare_digest(provided, API_TOKEN):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+    return await call_next(request)
 
 
 @app.middleware("http")
 async def disable_static_cache(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path == "/" or request.url.path.startswith("/static/"):
+    if request.url.path == "/" or request.url.path.startswith(("/static/", "/companion-src/", "/companion-assets/")):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     return response
 
@@ -409,15 +449,33 @@ def search_spotify(q: str, limit: int = 6):
     return tracks
 
 
+_COMPANION_IMPORTMAP = """  <script type="importmap">
+    {
+      "imports": {
+        "three": "/companion-src/node_modules/three/build/three.module.js",
+        "three/addons/": "/companion-src/node_modules/three/examples/jsm/",
+        "@pixiv/three-vrm": "/companion-src/node_modules/@pixiv/three-vrm/lib/three-vrm.module.js",
+        "@pixiv/three-vrm-animation": "/companion-src/node_modules/@pixiv/three-vrm-animation/lib/three-vrm-animation.module.js"
+      }
+    }
+  </script>
+</head>"""
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     with open(resource_path("index.html"), "r", encoding="utf-8") as f:
-        return f.read()
+        html = f.read()
+    token_meta = f'  <meta name="dusk-token" content="{API_TOKEN}">\n</head>'
+    html = html.replace("</head>", token_meta, 1)
+    if COMPANION_AVAILABLE:
+        html = html.replace("</head>", _COMPANION_IMPORTMAP, 1)
+    return html
 
 
 @app.get("/api/integrations")
 def get_integrations_status():
-    return {
+    resp = {
         "version": APP_VERSION,
         "spotify_connected": bool(_sp_id and _sp_secret),
         "spotify_client_id": os.getenv("SPOTIPY_CLIENT_ID") or "",
@@ -427,6 +485,35 @@ def get_integrations_status():
         "discord_available": Presence is not None,
         "proxy_url": proxy_url,
     }
+    if COMPANION_AVAILABLE:
+        resp["companion_available"] = True
+    return resp
+
+
+if COMPANION_AVAILABLE:
+    @app.get("/api/companion/animations")
+    def list_companion_animations():
+        anim_dir = os.path.join(_COMPANION_ASSETS_DIR, "animations")
+        files = []
+        if os.path.isdir(anim_dir):
+            files = [
+                f for f in os.listdir(anim_dir)
+                if os.path.isfile(os.path.join(anim_dir, f))
+                and f.lower().endswith((".vrma", ".fbx"))
+            ]
+            files.sort(key=lambda s: s.lower())
+        model_file = "companion.vrm"
+        if os.path.isdir(_COMPANION_ASSETS_DIR):
+            vrms = [
+                os.path.join(_COMPANION_ASSETS_DIR, f)
+                for f in os.listdir(_COMPANION_ASSETS_DIR)
+                if os.path.isfile(os.path.join(_COMPANION_ASSETS_DIR, f))
+                and f.lower().endswith(".vrm")
+            ]
+            if vrms:
+                vrms.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                model_file = os.path.basename(vrms[0])
+        return {"animations": files, "model": model_file}
 
 
 @app.post("/api/integrations")
@@ -1364,17 +1451,71 @@ def prune_offline_cache(payload: CachePrunePayload):
     return {"removed": removed, "size_bytes": total_bytes}
 
 
+_BACKUP_RE = re.compile(r"^library_\d{4}-\d{2}-\d{2}\.json$")
+_MAX_LIBRARY_BACKUPS = 3
+_MAX_COVER_BYTES = 5 * 1024 * 1024
+_SAFE_COVER_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+
+
+def _list_library_backups() -> list[str]:
+    if not os.path.isdir(BACKUPS_DIR):
+        return []
+    names = [n for n in os.listdir(BACKUPS_DIR) if _BACKUP_RE.match(n)]
+    names.sort(reverse=True)
+    return [os.path.join(BACKUPS_DIR, n) for n in names]
+
+
+def _backup_library_if_needed():
+    if not os.path.exists(LIBRARY_PATH):
+        return
+    try:
+        with open(LIBRARY_PATH, "r", encoding="utf-8") as f:
+            parsed = json.load(f)
+        if not isinstance(parsed, dict):
+            return
+    except Exception:
+        return
+
+    os.makedirs(BACKUPS_DIR, exist_ok=True)
+    today = time.strftime("%Y-%m-%d")
+    backup_path = os.path.join(BACKUPS_DIR, f"library_{today}.json")
+    if not os.path.exists(backup_path):
+        tmp_b = backup_path + ".tmp"
+        shutil.copy2(LIBRARY_PATH, tmp_b)
+        os.replace(tmp_b, backup_path)
+
+    for old_path in _list_library_backups()[_MAX_LIBRARY_BACKUPS:]:
+        try:
+            os.remove(old_path)
+        except Exception:
+            pass
+
+
+def _load_latest_valid_backup() -> dict:
+    for path in _list_library_backups():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            continue
+    return {}
+
+
 @app.get("/api/storage")
 def get_library_storage():
     with _storage_lock:
-        if not os.path.exists(LIBRARY_PATH):
-            return {"data": {}}
-        try:
-            with open(LIBRARY_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return {"data": data if isinstance(data, dict) else {}}
-        except Exception:
-            return {"data": {}}
+        if os.path.exists(LIBRARY_PATH):
+            try:
+                with open(LIBRARY_PATH, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return {"data": data}
+            except Exception as e:
+                log_error("storage", f"Corrupted library.json, falling back to backup: {e}")
+        backup_data = _load_latest_valid_backup()
+        return {"data": backup_data}
 
 
 @app.post("/api/storage")
@@ -1395,11 +1536,76 @@ async def save_library_storage(request: Request):
                     existing = loaded
             except Exception:
                 existing = {}
+        _backup_library_if_needed()
         existing.update(payload)
         tmp_path = LIBRARY_PATH + ".tmp"
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(existing, f, ensure_ascii=False)
         os.replace(tmp_path, LIBRARY_PATH)
+    return {"ok": True}
+
+
+def _detect_image_ext(data: bytes, content_type: str = "") -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif"
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct in ("image/jpeg", "image/jpg"):
+        return ".jpg"
+    if ct == "image/png":
+        return ".png"
+    if ct == "image/webp":
+        return ".webp"
+    return None
+
+
+@app.post("/api/playlists/cover")
+async def upload_playlist_cover(request: Request):
+    data = await request.body()
+    if not data:
+        raise HTTPException(status_code=400, detail="Пустое изображение")
+    if len(data) > _MAX_COVER_BYTES:
+        raise HTTPException(status_code=413, detail="Изображение слишком большое (макс. 5 МБ)")
+    ext = _detect_image_ext(data, request.headers.get("content-type", ""))
+    if not ext:
+        raise HTTPException(status_code=400, detail="Поддерживаются только изображения JPEG, PNG, WebP или GIF")
+    os.makedirs(PLAYLIST_COVERS_DIR, exist_ok=True)
+    filename = f"cover_{secrets.token_hex(12)}{ext}"
+    target = os.path.join(PLAYLIST_COVERS_DIR, filename)
+    tmp_path = target + ".tmp"
+    with open(tmp_path, "wb") as f:
+        f.write(data)
+    os.replace(tmp_path, target)
+    return {"url": f"/api/playlists/cover/{filename}"}
+
+
+@app.get("/api/playlists/cover/{filename}")
+def serve_playlist_cover(filename: str):
+    safe = os.path.basename(filename)
+    if not safe or safe != filename or not _SAFE_COVER_NAME_RE.match(safe):
+        raise HTTPException(status_code=400, detail="Некорректное имя файла")
+    target = os.path.join(PLAYLIST_COVERS_DIR, safe)
+    if not os.path.isfile(target):
+        raise HTTPException(status_code=404, detail="Обложка не найдена")
+    return FileResponse(target)
+
+
+@app.delete("/api/playlists/cover/{filename}")
+def delete_playlist_cover(filename: str):
+    safe = os.path.basename(filename)
+    if not safe or safe != filename or not _SAFE_COVER_NAME_RE.match(safe):
+        raise HTTPException(status_code=400, detail="Некорректное имя файла")
+    target = os.path.join(PLAYLIST_COVERS_DIR, safe)
+    if os.path.isfile(target):
+        try:
+            os.remove(target)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Не удалось удалить обложку: {e}")
     return {"ok": True}
 
 

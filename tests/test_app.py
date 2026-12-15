@@ -157,6 +157,151 @@ class TestVersionAndHelpers(unittest.TestCase):
             dusk_desktop.sys.stdout = orig_out
             dusk_desktop.sys.stderr = orig_err
 
+    def test_index_injects_dusk_token_meta(self):
+        html = dusk_app.index()
+        self.assertIn(f'<meta name="dusk-token" content="{dusk_app.API_TOKEN}">', html)
+
+    def test_api_token_middleware(self):
+        import asyncio
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse
+
+        def make_req(path: str, headers=None, query: str = ""):
+            raw_headers = [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()]
+            scope = {
+                "type": "http",
+                "method": "GET",
+                "path": path,
+                "raw_path": path.encode(),
+                "query_string": query.encode(),
+                "headers": raw_headers,
+            }
+            return Request(scope)
+
+        async def ok_next(_req):
+            return JSONResponse({"ok": True})
+
+        # Missing token on /api/* -> 401
+        r1 = asyncio.run(dusk_app.require_api_token(make_req("/api/integrations"), ok_next))
+        self.assertEqual(r1.status_code, 401)
+
+        # Wrong token -> 401
+        r2 = asyncio.run(dusk_app.require_api_token(make_req("/api/integrations", {"X-Dusk-Token": "wrong"}), ok_next))
+        self.assertEqual(r2.status_code, 401)
+
+        # Valid header token -> 200
+        r3 = asyncio.run(dusk_app.require_api_token(make_req("/api/integrations", {"X-Dusk-Token": dusk_app.API_TOKEN}), ok_next))
+        self.assertEqual(r3.status_code, 200)
+
+        # Valid query token -> 200
+        r4 = asyncio.run(dusk_app.require_api_token(make_req("/api/audio_proxy", query=f"url=x&token={dusk_app.API_TOKEN}"), ok_next))
+        self.assertEqual(r4.status_code, 200)
+
+        # Exempted /api/system/wakeup -> 200 without token
+        r5 = asyncio.run(dusk_app.require_api_token(make_req("/api/system/wakeup"), ok_next))
+        self.assertEqual(r5.status_code, 200)
+
+        # Non-API route -> 200 without token
+        r6 = asyncio.run(dusk_app.require_api_token(make_req("/"), ok_next))
+        self.assertEqual(r6.status_code, 200)
+
+    def test_library_daily_backup_pruning_and_recovery(self):
+        import asyncio
+        import json
+        from starlette.requests import Request
+
+        def make_json_req(obj: dict):
+            body = json.dumps(obj).encode("utf-8")
+            sent = False
+
+            async def receive():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": body, "more_body": False}
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            scope = {"type": "http", "method": "POST", "path": "/api/storage", "headers": []}
+            return Request(scope, receive)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            lib_path = os.path.join(tmpdir, "library.json")
+            backups_dir = os.path.join(tmpdir, "backups")
+            os.makedirs(backups_dir, exist_ok=True)
+            # Pre-seed 3 older backups so adding today's backup prunes the oldest
+            for day in ("2026-01-01", "2026-01-02", "2026-01-03"):
+                with open(os.path.join(backups_dir, f"library_{day}.json"), "w", encoding="utf-8") as f:
+                    json.dump({"day": day}, f)
+            with open(lib_path, "w", encoding="utf-8") as f:
+                json.dump({"v": 1}, f)
+
+            err_log_path = os.path.join(tmpdir, "error.log")
+            with patch.object(dusk_app, "LIBRARY_PATH", lib_path), \
+                 patch.object(dusk_app, "BACKUPS_DIR", backups_dir), \
+                 patch.object(dusk_app, "ERROR_LOG_PATH", err_log_path):
+                asyncio.run(dusk_app.save_library_storage(make_json_req({"v": 2})))
+                backups = sorted(os.listdir(backups_dir))
+                self.assertEqual(len(backups), 3)
+                self.assertNotIn("library_2026-01-01.json", backups)
+
+                # Corrupt library.json and verify fallback loads latest valid backup
+                with open(lib_path, "w", encoding="utf-8") as f:
+                    f.write("{corrupted json")
+                recovered = dusk_app.get_library_storage()
+                self.assertEqual(recovered["data"].get("v"), 1)
+
+                # Remove library.json and verify fallback still works
+                os.remove(lib_path)
+                recovered2 = dusk_app.get_library_storage()
+                self.assertEqual(recovered2["data"].get("v"), 1)
+
+    def test_playlist_cover_upload_serve_delete(self):
+        import asyncio
+        from starlette.requests import Request
+
+        def make_body_req(data: bytes, content_type: str = "image/jpeg"):
+            sent = False
+
+            async def receive():
+                nonlocal sent
+                if not sent:
+                    sent = True
+                    return {"type": "http.request", "body": data, "more_body": False}
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            scope = {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/playlists/cover",
+                "headers": [(b"content-type", content_type.encode())],
+            }
+            return Request(scope, receive)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with patch.object(dusk_app, "PLAYLIST_COVERS_DIR", tmpdir):
+                # Reject non-image
+                with self.assertRaises(dusk_app.HTTPException) as ctx:
+                    asyncio.run(dusk_app.upload_playlist_cover(make_body_req(b"not an image", "text/plain")))
+                self.assertEqual(ctx.exception.status_code, 400)
+
+                # Upload valid JPEG header
+                jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+                res = asyncio.run(dusk_app.upload_playlist_cover(make_body_req(jpeg_bytes, "image/jpeg")))
+                self.assertTrue(res["url"].startswith("/api/playlists/cover/"))
+                fname = res["url"].rsplit("/", 1)[-1]
+
+                # Serve
+                resp = dusk_app.serve_playlist_cover(fname)
+                self.assertTrue(os.path.isfile(resp.path))
+
+                # Delete
+                del_res = dusk_app.delete_playlist_cover(fname)
+                self.assertTrue(del_res["ok"])
+                self.assertFalse(os.path.exists(os.path.join(tmpdir, fname)))
+                with self.assertRaises(dusk_app.HTTPException) as ctx404:
+                    dusk_app.serve_playlist_cover(fname)
+                self.assertEqual(ctx404.exception.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
