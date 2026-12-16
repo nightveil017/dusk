@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <title>Dusk</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=0.7.2" />
+  <link rel="stylesheet" href="/static/css/style.css?v=0.7.3" />
 </head>
 <body>
   <div class="toast" id="toast"></div>
@@ -99,7 +99,7 @@
           </div>
           <div class="search-wrap" id="searchWrap">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input id="searchInput" placeholder="Поиск треков и исполнителей..." onfocus="openSearchHistory()" oninput="handleTopSearchInput()" onkeydown="if(event.key==='Enter' && activeMainTab!=='settings') searchTracks()" />
+            <input id="searchInput" placeholder="Поиск треков и исполнителей..." onfocus="openSearchHistory()" oninput="handleTopSearchInput()" onkeydown="if(event.key==='Enter' && state.activeMainTab!=='settings') searchTracks()" />
             <span class="kbd-hint" id="searchKbdHint">Ctrl+K</span>
             <div class="search-dropdown" id="searchDropdown"></div>
           </div>
@@ -218,7 +218,7 @@
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <input class="local-filter" id="plFilterInput" placeholder="Фильтр в плейлисте..." oninput="if(activePlaylistIndex!==null) openPlaylistDetail(activePlaylistIndex)" />
+              <input class="local-filter" id="plFilterInput" placeholder="Фильтр в плейлисте..." oninput="if(state.activePlaylistIndex!==null) openPlaylistDetail(state.activePlaylistIndex)" />
               <div class="seg-group" title="Сортировка">
                 <button class="seg-btn active" id="ps-default" onclick="setPlaylistSort('default')">По порядку</button>
                 <button class="seg-btn" id="ps-title" onclick="setPlaylistSort('title')">Название</button>
@@ -301,7 +301,7 @@
           <img class="artist-avatar" id="albumCover" src="" style="border-radius:14px;" />
           <div class="artist-meta">
             <h1 class="artist-name" id="albumTitle">Альбом</h1>
-            <div class="artist-sub clickable-artist" id="albumArtist" onclick="if(albumPageArtist) openArtistPage(albumPageArtist)"></div>
+            <div class="artist-sub clickable-artist" id="albumArtist" onclick="if(state.albumPageArtist) openArtistPage(state.albumPageArtist)"></div>
             <div class="artist-desc" id="albumMeta"></div>
             <div class="btn-row" style="margin-top:6px;">
               <button class="primary-btn" onclick="playAlbumTracks()">Включить альбом</button>
@@ -322,7 +322,7 @@
           </div>
           <input class="set-sb-search" id="setSearchInput" placeholder="Поиск настроек..." oninput="filterSettings(this.value)" />
           <nav class="set-nav">
-            <div id="setSbVer" style="padding: 8px 10px 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border);">Dusk v0.7.2</div>
+            <div id="setSbVer" style="padding: 8px 10px 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--border);">Dusk v0.7.3</div>
             <div class="set-nav-grp">
               <div class="set-nav-lbl">Интерфейс</div>
               <button class="set-tab-btn active" id="stab-appearance" onclick="switchSettingsCat('appearance')">
@@ -892,7 +892,7 @@
                     <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
                   </div>
                   <div>
-                    <div class="dusk-hero-title">Dusk <span class="status-pill" id="verPill" style="cursor:pointer;" onclick="openChangelogModal()" title="Открыть историю версий">v0.7.2</span></div>
+                    <div class="dusk-hero-title">Dusk <span class="status-pill" id="verPill" style="cursor:pointer;" onclick="openChangelogModal()" title="Открыть историю версий">v0.7.3</span></div>
                     <div class="dusk-hero-sub" id="updateStatusText">Автообновление через GitHub Releases</div>
                   </div>
                 </div>
@@ -1033,11 +1033,11 @@
             <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
             <span>Любимое</span>
           </button>
-          <button class="rp-tile" onclick="if(currentTrack) startTrackRadio(currentTrack)">
+          <button class="rp-tile" onclick="if(state.currentTrack) startTrackRadio(state.currentTrack)">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
             <span>Радио</span>
           </button>
-          <button class="rp-tile" onclick="if(currentTrack) openAddModal(currentTrack, event)">
+          <button class="rp-tile" onclick="if(state.currentTrack) openAddModal(state.currentTrack, event)">
             <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             <span>Плейлист</span>
           </button>
@@ -1094,11 +1094,11 @@
               <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
               <span>Любимое</span>
             </button>
-            <button class="rp-tile" onclick="if(currentTrack) startTrackRadio(currentTrack)">
+            <button class="rp-tile" onclick="if(state.currentTrack) startTrackRadio(state.currentTrack)">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
               <span>Радио</span>
             </button>
-            <button class="rp-tile" onclick="if(currentTrack) openAddModal(currentTrack, event)">
+            <button class="rp-tile" onclick="if(state.currentTrack) openAddModal(state.currentTrack, event)">
               <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
               <span>Плейлист</span>
             </button>
@@ -1149,11 +1149,11 @@
           <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="19" r="1.5" fill="currentColor"/></svg>
         </button>
         <div class="more-menu" id="nowMoreMenu">
-          <button class="more-item" onclick="closeMoreMenu(); if(currentTrack) startTrackRadio(currentTrack)">
+          <button class="more-item" onclick="closeMoreMenu(); if(state.currentTrack) startTrackRadio(state.currentTrack)">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"/></svg>
             Радио по треку
           </button>
-          <button class="more-item" onclick="closeMoreMenu(); if(currentTrack) openAddModal(currentTrack, event)">
+          <button class="more-item" onclick="closeMoreMenu(); if(state.currentTrack) openAddModal(state.currentTrack, event)">
             <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             Добавить в плейлист
           </button>
@@ -1431,6 +1431,6 @@
   </div>
   
   <audio id="audio"></audio>
-  <script type="module" src="/static/js/main.js?v=0.7.2"></script>
+  <script type="module" src="/static/js/main.js?v=0.7.3"></script>
 </body>
 </html>

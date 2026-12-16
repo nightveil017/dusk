@@ -74,6 +74,7 @@ window.addEventListener('unhandledrejection', (e) => {
 
 // Explicit window bindings for index.html inline handlers, desktop.py evaluate_js, and companion hooks
 Object.assign(window, {
+  state,
   // Window & navigation
   winMinimize, winToggleMax, winClose,
   switchTab, closeSettings, navBack, navForward,

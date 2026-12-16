@@ -428,7 +428,7 @@ export function openAddModal(track, e = null) {
 export async function createPlaylistFromModal() {
       const name = await openInputModal('Новый плейлист', '', 'Введите название...');
       if (!name || !name.trim()) return;
-      state.playlists.push({ name: name.trim(), tracks: state.trackToAdd ? [{ ...trackToAdd }] : [] });
+      state.playlists.push({ name: name.trim(), tracks: state.trackToAdd ? [{ ...state.trackToAdd }] : [] });
       saveStorage(); closeModal(); renderSidebarPlaylists();
       showToast(`Создан плейлист «${name.trim()}»`);
     }
@@ -709,7 +709,7 @@ export function bindUiEvents() {
           items.push({ label: 'Сохранить очередь в плейлист', icon: '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>', action: () => saveQueueAsPlaylist() });
         }
         items.push({ label: 'Очистить очередь', danger: true, icon: '<svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>', action: () => {
-          state.queue = state.currentTrack ? [state.currentTrack] : []; state.originalQueue = [...queue];
+          state.queue = state.currentTrack ? [state.currentTrack] : []; state.originalQueue = [...state.queue];
           state.currentIndex = state.currentTrack ? 0 : -1; saveSession(true); renderPanels(); showToast('Очередь очищена');
         }});
         return openCtxMenu(e.clientX, e.clientY, items);

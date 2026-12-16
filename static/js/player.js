@@ -144,7 +144,7 @@ export function getVolFromEvent(x) {
 export function insertIntoQueue(track, atIdx = null) {
       if (atIdx === null || atIdx >= state.queue.length) state.queue.push({ ...track });
       else { state.queue.splice(atIdx, 0, { ...track }); if (atIdx <= state.currentIndex) state.currentIndex++; }
-      if (!state.isShuffle) state.originalQueue = [...queue];
+      if (!state.isShuffle) state.originalQueue = [...state.queue];
       saveSession(true); prefetchNext(); renderPanels();
       showToast(`В очереди: ${track.title}`);
     }
@@ -184,7 +184,7 @@ export function removeFromQueue(idx, e = null) {
       if (e) e.stopPropagation();
       if (idx < 0 || idx >= state.queue.length) return;
       const [removed] = state.queue.splice(idx, 1);
-      if (!state.isShuffle) state.originalQueue = [...queue];
+      if (!state.isShuffle) state.originalQueue = [...state.queue];
       if (idx < state.currentIndex) state.currentIndex--;
       else if (idx === state.currentIndex) {
         if (!state.queue.length) state.currentIndex = -1;
@@ -194,7 +194,7 @@ export function removeFromQueue(idx, e = null) {
       showToast(`Убрано из очереди: ${removed.title}`, 'Отменить', () => {
         state.queue.splice(Math.min(idx, state.queue.length), 0, removed);
         if (idx <= state.currentIndex) state.currentIndex++;
-        if (!state.isShuffle) state.originalQueue = [...queue];
+        if (!state.isShuffle) state.originalQueue = [...state.queue];
         saveSession(true); prefetchNext(); renderPanels();
       });
     }
@@ -205,7 +205,7 @@ export function moveQueueItem(fromIdx, toIdx) {
       if (state.currentIndex === fromIdx) state.currentIndex = toIdx;
       else if (fromIdx < state.currentIndex && toIdx >= state.currentIndex) state.currentIndex--;
       else if (fromIdx > state.currentIndex && toIdx <= state.currentIndex) state.currentIndex++;
-      if (!state.isShuffle) state.originalQueue = [...queue];
+      if (!state.isShuffle) state.originalQueue = [...state.queue];
       saveSession(true); prefetchNext(); renderPanels();
     }
 
@@ -214,13 +214,13 @@ export function toggleShuffle() {
       document.getElementById('shuffleBtn').classList.toggle('active', state.isShuffle);
       if (state.queue.length > 1) {
         if (state.isShuffle) {
-          state.originalQueue = [...queue];
+          state.originalQueue = [...state.queue];
           const cur = state.currentIndex >= 0 ? state.queue[state.currentIndex] : null;
           const rest = state.queue.filter((_, i) => i !== state.currentIndex);
           for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
           state.queue = cur ? [cur, ...rest] : rest; state.currentIndex = cur ? 0 : -1;
         } else if (state.originalQueue.length) {
-          state.queue = [...originalQueue];
+          state.queue = [...state.originalQueue];
           state.currentIndex = state.currentTrack ? state.queue.findIndex(t => isSameTrack(t, state.currentTrack)) : -1;
           if (state.currentIndex < 0 && state.queue.length) state.currentIndex = 0;
         }
@@ -256,12 +256,12 @@ export async function startTrackRadio(track, e = null, appendOnly = false) {
         if (!radioTracks.length) { if (!appendOnly) showToast('Не удалось подобрать треки'); return false; }
 
         if (appendOnly) {
-          state.queue.push(...radioTracks); if (!state.isShuffle) state.originalQueue = [...queue];
+          state.queue.push(...radioTracks); if (!state.isShuffle) state.originalQueue = [...state.queue];
           state.currentIndex++; await playTrack(state.queue[state.currentIndex]);
           showToast('Авто-радио: добавлены похожие треки'); return true;
         }
         const isSame = isSameTrack(state.currentTrack, track);
-        state.queue = [track, ...radioTracks]; state.originalQueue = [...queue]; state.currentIndex = 0;
+        state.queue = [track, ...radioTracks]; state.originalQueue = [...state.queue]; state.currentIndex = 0;
         if (!isSame) await playTrack(track);
         else { saveSession(true); prefetchNext(); renderPanels(); }
         showToast(`Радио готово: ${radioTracks.length} треков`); return true;
